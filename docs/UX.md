@@ -42,7 +42,7 @@ Datasets             list → dataset page
 Compute              environments and their agents
 ```
 
-Runs is home because the most frequent visit is "is my run done?". Launching starts from a pipeline (pipeline first, then data), matching `POST /api/runs { pipeline_version_id, ... }`; a "Run with this dataset" shortcut on a dataset page opens the same launch dialog with the dataset pre-filled.
+Runs is home because the most frequent visit is "is my run done?" (Pipelines is home until the run page is built, §8). Launching starts from a pipeline (pipeline first, then data), matching `POST /api/runs { pipeline_version_id, ... }`; a "Run with this dataset" shortcut on a dataset page opens the same launch dialog with the dataset pre-filled.
 
 URLs: `/runs`, `/runs/{id}`, `/pipelines`, `/pipelines/{id}?version=3`, `/pipelines/new`, `/datasets/{id}`, `/compute`.
 
@@ -157,20 +157,22 @@ Then OpenAPI (utoipa) and a generated TypeScript client, as §9 planned, so the 
 - **D1. Where node positions live. Decided 2026-11-28: a separate layout.** `POST /api/pipelines { name, canvas, layout }`, where `layout` maps node ids to positions (`{ "fastqc_1": { "x": 230, "y": 50 } }`), optional (`#[serde(default)]`) and stored in a nullable `layout JSONB` column on `pipeline_versions`, as immutable as the canvas. The compiler never sees it, so the canvas stays exactly what the compiler reads (and what cache keys will hash), and moving a box can never change a run; `Canvas` keeps `deny_unknown_fields`. The UI ignores positions for nodes that no longer exist and auto-places (elkjs) nodes without one, so the server never rejects a pipeline over its layout. Rejected: positions inside each canvas node (mixes presentation into the compiler's input and the cache key), and auto-layout only (loses the author's arrangement as pipelines grow). David chose it although it adds a little to P0, for the better experience.
 - **D2. Drafts. Decided 2026-11-28: in the browser for v0.** Unsaved work lives in `localStorage` (per pipeline, canvas plus layout), since the server stores only valid, immutable versions; the builder says "Draft kept in this browser", so nobody expects it on another machine. A draft is lost if browser data is cleared, and saving it as a version is how work is kept. David judged server-side drafts unnecessary for now; a `pipeline_drafts` table (any canvas, mutable, one per pipeline and user) can come with user accounts in P1 if needed.
 - **D3. "Step" or "node" in the UI. Decided 2026-11-28: "step".** Scientists see "step" everywhere in the UI (palette, canvas, run page); the docs, code and API keep "node", the bioinformatician's and the compiler's word.
-- **D4. Build order** (§8): run page before builder. Recommended, because the run page can be tested against runs launched by today's scripts, and it exercises the polling and state vocabulary everything else reuses.
+- **D4. Build order. Decided 2026-11-28: builder first** (§8), so the core no-code experience (build a pipeline, launch it) is available first. Considered: the run page first (only read endpoints, testable against script-launched runs, but the UI only watches for a while), and a thin slice (run page, launch, then builder). Accepted costs: more API work before the first screen appears (specs with compatible ports, pipelines read back, `layout`), and until the run page lands a launch ends on a confirmation with the run id rather than a live view.
 
 ## 8. Build order
 
-Small PRs, one at a time against `main`, after P0c PR 6:
+Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 
-1. API read endpoints for runs and compute (`GET /api/runs`, `GET /api/compute-envs`, `RunView` additions), tested with `#[sqlx::test]`.
-2. `web/` skeleton: Next.js, shadcn/ui, TanStack Query, the `/api` proxy, sign-in, sidebar, runs list.
-3. Run page with the read-only graph (auto-layout until D1 lands), polling, cancel.
-4. API: node specs with compatibility, pipelines and versions with layout, datasets.
-5. Builder: palette, canvas, live validation, save.
-6. Launch dialog.
-7. Datasets and compute pages.
-8. OpenAPI and the generated client, replacing hand-written types (can move earlier once the endpoint count justifies it).
+1. API for the builder: `GET /api/node-specs` with compatible inputs per output port, `GET /api/pipelines`, `GET /api/pipelines/{id}`, `GET /api/pipeline-versions/{id}`, and the optional `layout` on save (D1), tested with `#[sqlx::test]`.
+2. `web/` skeleton: Next.js, shadcn/ui, TanStack Query, the `/api` proxy, sign-in, sidebar, pipelines list (home until the runs list exists).
+3. Builder, part 1: palette, canvas with typed ports and compatible-port highlighting, input slots, browser drafts (D2), layout.
+4. Builder, part 2: live validation with errors on steps and edges, the problems drawer, save as a new version, the version picker.
+5. API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` with agents.
+6. Launch dialog, ending on a confirmation with the run id until the run page exists.
+7. API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
+8. Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.
+9. Datasets and compute pages.
+10. OpenAPI and the generated client, replacing hand-written types (can move earlier once the endpoint count justifies it).
 
 Frontend tests: component tests for the state vocabulary and error mapping (pure functions), and one Playwright test in the end-to-end CI job: launch from the UI, watch the stub run reach Succeeded.
 
