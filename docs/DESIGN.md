@@ -2,7 +2,7 @@
 
 **Status:** Draft v3 · **Date:** 2026-11-11, last updated 2026-11-26 (v2: 2026-09-27, v1: 2026-09-14) · **Author:** David (with design assistance from Claude)
 
-**Implementation:** P0a (compiler) and P0b (agent, local mode) are built and merged; P0c (control plane) is built except its last step, the end-to-end test in CI: the protocol, the API skeleton, the queue with the agent endpoints, the UI endpoints with launch, and `agent serve` are done (§4.3, build order). See §10.
+**Implementation:** P0a (compiler) and P0b (agent, local mode) are built and merged; P0c (control plane) is built: the protocol, the API skeleton, the queue with the agent endpoints, the UI endpoints with launch, `agent serve`, and the end-to-end test in CI (§4.3, build order). See §10.
 
 ---
 
@@ -328,7 +328,7 @@ Byte access from the browser:
 
 ### 4.3 Control-plane API
 
-Designed 2026-11-16 for P0c; built except the end-to-end test (the build order is at the end of this section). The `api` crate is where everything meets: it calls the `compiler` crate as an in-process library (validation, planning, code generation), uses the `protocol` types for agent messages, and owns Postgres. The compiler stays pure; the agent still never depends on it.
+Designed 2026-11-16 for P0c; built, including the end-to-end test (the build order is at the end of this section). The `api` crate is where everything meets: it calls the `compiler` crate as an in-process library (validation, planning, code generation), uses the `protocol` types for agent messages, and owns Postgres. The compiler stays pure; the agent still never depends on it.
 
 **Three kinds of caller, kept apart** (§8.3, "agents are not users"):
 
@@ -417,7 +417,7 @@ Compilation happens synchronously inside the request: the compiler takes millise
 3. **Built.** The queue module (`queue.rs`: `enqueue_run`, `acquire`, `heartbeat`, `complete`, `reap`, `cancel_run`), the four agent endpoints (`agent_api.rs`), agent tokens (`agents.rs`), and the reaper, a tokio task every 10 s. Tested against real Postgres (`#[sqlx::test]`), including 30 agents racing for 20 jobs and two results arriving at once. Agent tokens: `api create-compute-env` and `api create-agent` (which prints the token once); the database stores only the token's SHA-256, and tokens start with `jat_` so a leaked one is easy to spot. Launch isn't built yet, so `enqueue_run` is called only by tests until PR 4.
 4. **Built**, as four smaller PRs: (1) the development token (`users.rs`) and validate; (2) pipelines (`pipelines.rs`) and datasets (`datasets.rs`); (3) launch (`runs.rs`); (4) run status and cancel. Decisions made while building are above ("As built (PR 4)"). Tested against real Postgres, including launch → lease → result → status through `queue::acquire` and `queue::complete`; against a running server with `curl`, the project an agent fetches by digest was byte-identical to what the `compiler` CLI writes.
 5. **Built**, as three PRs: (1) the blob cache (`blobs.rs`) and writing a lease to disk (`job_dir.rs`), tested with blobs in memory and the unchanged staging; (2) the HTTP client (`client.rs`, reqwest with rustls and the system proxy settings), tested against a fake control plane in axum; (3) the serve loop (`serve.rs`): polling with backoff, the heartbeat task, cancel and lease-lost as stop branches, posting results. Tested against the fake control plane with a fake `nextflow`, and end to end against the real API: a launched fastqc → multiqc run, stub-run by `agent serve` with real Nextflow 26.10.5, reached `succeeded` with both tasks and every output digest recorded.
-6. The end-to-end test in CI.
+6. **Built.** The end-to-end test, `scripts/e2e.sh`, run by the `e2e` job in CI. A shell script rather than a Rust test, because what it tests is the binaries as shipped, talking over real HTTP: it builds `api` and `agent`, starts the API, creates a compute environment and agent with a random suffix (so it also runs against a development database that holds data), saves the test canvas, registers two samples with `register-dataset.sh`, launches, starts `agent serve --stub`, and polls `GET /api/runs/{id}` until the run leaves `running`. It then checks 3 completed tasks, the 5 expected outputs, and each output's digest and size against `sha256sum` of the file on disk. Breaking the agent's hasher makes it fail. A limit worth knowing: stub outputs are empty files, so all five digests are the same (the SHA-256 of nothing), and the digest check catches a broken hasher or a wrong path, not outputs mixed up between samples; the per-sample names and paths are checked separately.
 
 ## 5. Execution Model
 
@@ -673,7 +673,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 
 - **P0a — compiler core. Done.** Pure Rust, no async/DB: canvas JSON → validated `PipelineGraph` → `ExecutionPlan` (convex segments) → job interfaces → Nextflow projects, plus the `compiler` CLI and the node library. Expected-output tests; generated code linted and stub-run by Nextflow in CI.
 - **P0b — agent, local mode. Done for batch jobs.** `agent check` / `stage` / `run`: preflight, staging, supervised Nextflow run with clean stopping, trace parsing, SHA-256 output hashes, output manifests and `result.json`. Verified with a real Docker run on the nextflow-io/rnaseq-nf test reads. A plain Linux process that runs a compiled segment with Nextflow's **local executor** + Docker, parses the trace file, hashes and stores outputs. No server. Kubernetes is deliberately not used here: where tasks run is a Nextflow executor setting (§5.4 level 1), so `k8s`, like Slurm and AWS Batch, is a later config option, not part of the agent's architecture.
-- **P0c — control plane. Built except the end-to-end test** (PRs 1–5 of the build order in §4.3 are done; PR 6 is the test). The agent protocol (leases, messages, project files by digest, local outputs, versioning) is in §4.1, the queue (job and run states, transitions, retries, placement, why Postgres) in §6, and the control-plane API in §4.3. axum + sqlx + SKIP LOCKED queue; `agent serve` leases jobs over HTTPS. Last: one GitHub Actions E2E test with a Postgres service container, the API and `agent serve`, using stub runs (real Docker runs stay a local check).
+- **P0c — control plane. Done** (all six PRs of the build order in §4.3). The agent protocol (leases, messages, project files by digest, local outputs, versioning) is in §4.1, the queue (job and run states, transitions, retries, placement, why Postgres) in §6, and the control-plane API in §4.3. axum + sqlx + SKIP LOCKED queue; `agent serve` leases jobs over HTTPS. A GitHub Actions end-to-end test (`scripts/e2e.sh`) runs a Postgres service container, the API and `agent serve`, using stub runs (real Docker runs stay a local check).
 
 **P1 — MVP: RNA-seq vertical slice, managed tier only.**
 

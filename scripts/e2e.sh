@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# End-to-end test of the control plane (DESIGN.md §4.3, build order step 6).
+#
+# Starts the `api` server and an `agent serve` loop against a real
+# Postgres, launches the test canvas through the UI endpoints, waits for the
+# run to succeed, and checks what the API recorded against the files on
+# disk: every task completed, and every output digest is the sha256 of the
+# file it names.
+#
+# Runs are stub runs (`--stub`): each module's `stub:` block makes
+# placeholder outputs, so no containers or real data are needed. The rest
+# is real: HTTP, the queue, leases, heartbeats, blobs, Nextflow, hashing.
+#
+# Needs: cargo, Java 17+, Nextflow, curl, jq, sha256sum, and DATABASE_URL
+# pointing at a Postgres the script may write to. It creates its own compute
+# environment and agent (with a random suffix), so a development database
+# that already holds data is fine.
+#
+#   export DATABASE_URL=postgres://jessie:jessie@localhost:5433/jessie
+#   scripts/e2e.sh
+#
+# JESSIE_E2E_LISTEN sets the API's address (default 127.0.0.1:8471, next to
+# the development server's 8470); JESSIE_E2E_TIMEOUT_SECS how long to wait
+# for the run (default 300).
+set -euo pipefail
+
+: "${DATABASE_URL:?set DATABASE_URL to a Postgres the test may write to}"
+repo=$(cd "$(dirname "$0")/.." && pwd)
+listen="${JESSIE_E2E_LISTEN:-127.0.0.1:8471}"
+api_url="http://$listen"
+timeout_secs="${JESSIE_E2E_TIMEOUT_SECS:-300}"
+work=$(mktemp -d)
+
+# Started in the background below; stopped, and their logs shown on a
+# failure, however the script ends.
+api_pid=""
+agent_pid=""
+cleanup() {
+    local status=$?
+    for pid in $agent_pid $api_pid; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+    if [ "$status" -ne 0 ]; then
+        for log in api agent; do
+            if [ -f "$work/$log.log" ]; then
+                echo "---- $log log (last 50 lines) ----" >&2
+                tail -n 50 "$work/$log.log" >&2
+            fi
+        done
+    fi
+    rm -rf "$work"
+    exit "$status"
+}
+trap cleanup EXIT
+
+fail() {
+    echo "e2e: $*" >&2
+    exit 1
+}
+
+echo "== build"
+(cd "$repo" && cargo build --quiet --locked -p api -p agent)
+api="$repo/target/debug/api"
+agent="$repo/target/debug/agent"
+
+echo "== start the API on $api_url"
+JESSIE_DEV_TOKEN=$(head -c 16 /dev/urandom | sha256sum | cut -c1-32)
+export JESSIE_DEV_TOKEN
+# The API reads `nodes/` relative to where it starts.
+(cd "$repo" && exec "$api" --listen "$listen") > "$work/api.log" 2>&1 &
+api_pid=$!
+for _ in $(seq 1 60); do
+    curl -sf "$api_url/healthz" > /dev/null && break
+    kill -0 "$api_pid" 2>/dev/null || fail "the API exited during startup"
+    sleep 0.5
+done
+curl -sf "$api_url/healthz" > /dev/null || fail "the API did not become healthy"
+
+echo "== create a compute environment and an agent"
+suffix=$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
+env_id="e2e-$suffix"
+"$api" create-compute-env "$env_id" --nextflow-version 26.10.5 > /dev/null
+created=$("$api" create-agent "$env_id" --name "e2e-agent-$suffix")
+# "created agent <uuid> (<name>) in `<env>`" / "token (...): jat_..."
+agent_id=$(awk '/^created agent/ {print $3}' <<< "$created")
+JESSIE_AGENT_TOKEN=$(awk '/^token/ {print $NF}' <<< "$created")
+[[ "$JESSIE_AGENT_TOKEN" == jat_* ]] || fail "could not read the agent token from: $created"
+
+auth="Authorization: Bearer $JESSIE_DEV_TOKEN"
+# POST a JSON body to a UI endpoint; print the reply, fail on an HTTP error.
+post() {
+    curl -sS --fail-with-body -X POST "$api_url$1" -H "$auth" \
+        -H 'Content-Type: application/json' -d "$2" \
+        || fail "POST $1 failed"
+}
+
+echo "== save the test canvas as a pipeline"
+canvas="$repo/crates/compiler/testdata/fastqc_multiqc.canvas.json"
+pipeline_version=$(post /api/pipelines \
+    "$(jq -n --slurpfile canvas "$canvas" '{name: "e2e QC", canvas: $canvas[0]}')" \
+    | jq -r .pipeline_version_id)
+
+echo "== register a dataset (2 samples, paired reads)"
+mkdir "$work/data"
+samples=()
+for sample in S1 S2; do
+    # Different contents per file, so each has its own digest.
+    echo "@$sample R1" > "$work/data/${sample}_R1.fastq"
+    echo "@$sample R2" > "$work/data/${sample}_R2.fastq"
+    samples+=("$sample=$work/data/${sample}_R1.fastq,$work/data/${sample}_R2.fastq")
+done
+dataset=$(JESSIE_API="$api_url" "$repo/scripts/register-dataset.sh" \
+    --name "e2e reads" --agent "$agent_id" "${samples[@]}" 2> /dev/null)
+
+echo "== launch"
+run=$(post /api/runs "$(jq -n --arg pv "$pipeline_version" --arg env "$env_id" --arg ds "$dataset" \
+    '{pipeline_version_id: $pv, compute_env: $env, inputs: {fastqc_1__reads: $ds}}')" \
+    | jq -r .run_id)
+echo "run $run"
+
+echo "== agent serve --stub"
+export JESSIE_AGENT_TOKEN
+"$agent" serve --server "$api_url" --work-dir "$work/agent" \
+    --cache-dir "$work/blobs" --stub > "$work/agent.log" 2>&1 &
+agent_pid=$!
+
+echo "== wait for the run to finish (up to ${timeout_secs}s)"
+deadline=$((SECONDS + timeout_secs))
+while :; do
+    status=$(curl -sS --fail-with-body "$api_url/api/runs/$run" -H "$auth") \
+        || fail "GET /api/runs/$run failed: $status"
+    state=$(jq -r .state <<< "$status")
+    [ "$state" != running ] && break
+    kill -0 "$agent_pid" 2>/dev/null || fail "agent serve exited while the run was running"
+    [ "$SECONDS" -lt "$deadline" ] || fail "the run was still running after ${timeout_secs}s"
+    sleep 1
+done
+echo "$status" > "$work/status.json"
+[ "$state" = succeeded ] || fail "the run ended $state: $(jq -c '.jobs' <<< "$status")"
+
+echo "== check the run status"
+# fastqc on two samples, then multiqc once.
+tasks=$(jq '[.jobs[].tasks[]] | length' <<< "$status")
+completed=$(jq '[.jobs[].tasks[] | select(.status == "completed")] | length' <<< "$status")
+[ "$tasks" -eq 3 ] || fail "expected 3 tasks, found $tasks"
+[ "$completed" -eq 3 ] || fail "expected 3 completed tasks, found $completed"
+jq -e --arg agent "$agent_id" '[.jobs[] | .state == "succeeded" and .agent_id == $agent] | all' \
+    <<< "$status" > /dev/null || fail "not every job succeeded on the e2e agent"
+
+# html and zip per sample, one MultiQC report.
+outputs=$(jq '[.jobs[].outputs[]] | length' <<< "$status")
+[ "$outputs" -eq 5 ] || fail "expected 5 outputs, found $outputs"
+for name in fastqc_1__html fastqc_1__zip; do
+    for sample in S1 S2; do
+        jq -e --arg n "$name" --arg s "$sample" \
+            '[.jobs[].outputs[] | select(.name == $n and .sample == $s)] | length == 1' \
+            <<< "$status" > /dev/null || fail "no $name output for $sample"
+    done
+done
+jq -e '[.jobs[].outputs[] | select(.name == "multiqc_1__report")] | length == 1' \
+    <<< "$status" > /dev/null || fail "no multiqc_1__report output"
+
+echo "== check every output digest against the file on disk"
+while IFS=$'\t' read -r uri digest size; do
+    path="${uri#file://}"
+    [ -f "$path" ] || fail "output $uri is not on disk"
+    actual="sha256:$(sha256sum "$path" | cut -d' ' -f1)"
+    [ "$actual" = "$digest" ] || fail "$uri: the API recorded $digest, the file is $actual"
+    [ "$(stat -c %s "$path")" = "$size" ] || fail "$uri: the API recorded $size bytes"
+done < <(jq -r '.jobs[].outputs[] | [.uri, .digest, .size] | @tsv' <<< "$status")
+
+echo "e2e OK"

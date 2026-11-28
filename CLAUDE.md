@@ -30,13 +30,14 @@ A no-code, scientist-focused bioinformatics platform: a visual pipeline builder 
 P0 is built inside-out:
 1. **P0a — compiler core** (done): canvas JSON → `PipelineGraph` (the IR) → segments → DSL2 text, with golden-file tests; `compiler` CLI.
 2. **P0b — agent in local mode** (done for batch jobs): `agent run` stages, runs and supervises Nextflow (clean stop on Ctrl-C, SIGTERM or a time limit), parses the trace, hashes outputs, writes output manifests and `result.json`.
-3. **P0c — control plane** (in progress; designed in `docs/DESIGN.md`: agent protocol §4.1, control-plane API §4.3, queue §6; building in the order listed in §4.3; PRs 1 (`protocol` messages), 2 (`api` skeleton), 3 (queue, agent endpoints, reaper), 4 (UI endpoints, launch) and 5 (`agent serve`) done; PR 6, the end-to-end test, remains): axum + sqlx + queue; the agent leases jobs over HTTPS; GitHub Actions end-to-end test with Postgres, the API and `agent serve`, using stub runs.
+3. **P0c — control plane** (done; designed in `docs/DESIGN.md`: agent protocol §4.1, control-plane API §4.3, queue §6; built in the order listed in §4.3: PRs 1 (`protocol` messages), 2 (`api` skeleton), 3 (queue, agent endpoints, reaper), 4 (UI endpoints, launch), 5 (`agent serve`) and 6 (the end-to-end test, `scripts/e2e.sh`) done): axum + sqlx + queue; the agent leases jobs over HTTPS; GitHub Actions end-to-end test with Postgres, the API and `agent serve`, using stub runs.
 
 ## Conventions
 
 - Run `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` before calling work done. The api tests need Postgres: `scripts/dev-db.sh`, then `export DATABASE_URL=postgres://jessie:jessie@localhost:5433/jessie`.
 - Run `nextflow lint nodes/` after changing any Nextflow module (Nextflow 26.10.5, Java 17; CI pins the same version).
 - Run `scripts/stub-run.sh` after changing codegen or a module: it compiles the test canvas, lints the generated project and stub-runs it (no containers).
+- Run `scripts/e2e.sh` (needs `DATABASE_URL` and Nextflow) after changing the API, the queue or `agent serve`: it launches a run through the API and has `agent serve` stub-run it.
 - Compiler output is tested with golden files: expected output is checked into `crates/compiler/testdata/expected/` and diffed in tests. After an intended change, regenerate with `UPDATE_EXPECTED=1 cargo test` and review the diff.
 - Check that a new test can fail: break the code it guards, confirm the test fails, restore.
 - Verify behaviour against real tools (Nextflow, Docker, `sha256sum`) when a claim depends on them, not just unit tests.

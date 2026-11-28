@@ -39,6 +39,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 - **Architecture review** (2026-11-26): David led a review of everything built so far, section by section: the overall architecture, how the components fit, how the agent is installed, then each container with most attention on the control plane. It found the queue and agent internals solid and the operational shell thin. The install story it produced is in DESIGN.md §4.1 (*Installing an agent*, including Apptainer for HPC and systemd's cgroup cleanup for the orphan problem); its findings are in §12, and the trust discussion is the next entry.
 - **Trust and threat model** (2026-11-26, architecture review): today a compromised control plane could run any code at every agent's site, which David accepted for the proof of concept. David proposed compiling on the agent too and comparing digests with the control plane's project; rejected because the modules are inputs to compilation (both sides would agree on a malicious module) and because it needs byte-identical compilers everywhere. Chosen instead, in four layers (DESIGN.md §8.4): agent-side data roots, signed node releases with a key the control plane never holds, the agent rendering the wiring from a plan sent as data (David's idea, generating instead of comparing), and sandboxing.
 
+- **P0c end-to-end test, as built** (2026-11-28, PR 6): a shell script (`scripts/e2e.sh`) rather than a Rust integration test, because it should test the real binaries over HTTP the way an operator runs them, and CI already ran `stub-run.sh` the same way. It runs on every pull request in its own job, in parallel with the others. It creates its own compute environment and agent with a random suffix, so it doesn't need an empty database. Checked that it fails by breaking the agent's hasher. Stub outputs are all empty files, so the digest check can't tell outputs apart by content; DESIGN.md §4.3 notes the limit.
+
 ## Progress log
 
 Dates are when the work reached `main`.
@@ -50,6 +52,7 @@ Dates are when the work reached `main`.
 - 2026-11-13 to 2026-11-16: the P0c design: agent protocol (#15), queue and control-plane API (#16). P0c PR 1, the `protocol` messages (#17), and PR 2, the `api` skeleton (#18).
 - 2026-11-22 to 2026-11-24: P0c PR 3, the queue, agent endpoints and reaper (#19). PR 4, the UI endpoints, was split into four smaller PRs at David's request (one large PR was too much to review): part 1, the development token and validate (#20); part 2, saving pipelines and registering datasets (#21); part 3, launch (#22); part 4, run status and cancel (#23).
 - 2026-11-26: P0c PR 5, `agent serve`, in three parts: the blob cache and writing a lease to disk (#24), the HTTP client (#25), and the serve loop with heartbeats and results (#26). DESIGN.md §8.4, the trust and threat model, from the architecture review (#27).
+- 2026-11-28: review quick fixes: a 64 MiB limit on result bodies (#30) and an advisory lock around node library sync (#31). P0c PR 6, the end-to-end test in CI (`scripts/e2e.sh`); P0c is done.
 
 ## Honest market assessment (2026-09-27)
 
