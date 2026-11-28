@@ -244,6 +244,8 @@ POST /api/agent/jobs/{id}/heartbeat    { attempt, progress }  → { action: cont
 POST /api/agent/jobs/{id}/result       { attempt, result: JobResult }  → 200, or 409 (stale attempt)
 ```
 
+The result call accepts bodies up to 64 MiB, since a `JobResult` lists every task (about 200 bytes each, so some 300,000 tasks); every other route keeps axum's 2 MB default.
+
 Short polling with backoff first; long polling (the server holds the request until a job is queued, via `LISTEN/NOTIFY`) later.
 
 As built (PR 5, part 2, `client.rs`): each call returns what the agent must act on as an enum, so "no work" (204), "lease lost" (409 on a heartbeat) and "stale" (409 on a result) are outcomes the caller has to `match`, not errors; errors are for an unreachable server, a refused token (401, with a hint to create a new one) or an unexpected status, described with the API's own error message. Every request has a 15 s timeout, so a hung connection can't hold a heartbeat past the 60 s lease. A blob download stops as soon as the body exceeds the size its reference promised, before the extra bytes are held in memory. The HTTP library honours `HTTPS_PROXY`/`NO_PROXY`, since on-prem networks often allow outbound traffic only through a proxy.
@@ -738,7 +740,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
   - Preflight checks the agent's built-in Nextflow version (26.10.5), while `agent serve` runs the version the lease names. An environment pinned to another version would fail preflight on a host that is fine.
   - Posting a result gives up after about 5 minutes; if the control plane is down longer, the job is reaped and rerun although its `result.json` is on disk. Fix: re-send unreported results at startup.
   - An agent runs one job at a time. Fine with the local executor; with Slurm one agent could supervise many runs, so `serve` will want a concurrency limit.
-  - axum rejects JSON bodies over 2 MB by default, and a `JobResult` lists every task: a run of roughly 10,000 tasks gets `413`, is retried, reaped, and fails after 3 attempts. Fix: a higher limit on the result route; later, tasks reported incrementally.
+  - A `JobResult` lists every task in one body. The result route now accepts 64 MiB (it had axum's 2 MB default, so a run of roughly 10,000 tasks got `413`, was retried, reaped, and failed after 3 attempts). For much larger runs, tasks should be reported incrementally; the agent's 15 s request timeout also bounds how large a result a slow link can upload.
   - Logging is `println!`: no `tracing`, request ids or metrics (leases, results by status, reaper takes, lease-lost 409s).
   - Two API replicas starting together can conflict while publishing the node library; a `pg_advisory_xact_lock` at the start of `node_library::sync` serializes them (migrations already take one).
   - No request timeouts on handlers; a slow query holds one of the pool's 10 connections (`tower_http::timeout`).

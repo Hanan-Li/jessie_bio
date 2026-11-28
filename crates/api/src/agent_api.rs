@@ -13,7 +13,7 @@
 //! agent's own leases and compute environment.
 
 use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG};
 use axum::response::{IntoResponse, Response};
@@ -31,11 +31,23 @@ use crate::blobs;
 use crate::error::ApiError;
 use crate::queue::{self, Completion};
 
+/// The largest result body accepted. axum's default for JSON bodies is
+/// 2 MB, and a `JobResult` lists every task (about 200 bytes each), so a
+/// run of roughly 10,000 tasks would get `413`, be retried, reaped, and
+/// fail after its 3 attempts. 64 MiB fits about 300,000 tasks; reporting
+/// tasks incrementally is the longer-term fix (DESIGN.md §12).
+pub const RESULT_BODY_LIMIT: usize = 64 * 1024 * 1024;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/agent/lease", post(lease))
         .route("/api/agent/jobs/{id}/heartbeat", post(heartbeat))
-        .route("/api/agent/jobs/{id}/result", post(result))
+        // `.layer` on the handler raises the limit for this route only;
+        // every other route keeps the 2 MB default.
+        .route(
+            "/api/agent/jobs/{id}/result",
+            post(result).layer(DefaultBodyLimit::max(RESULT_BODY_LIMIT)),
+        )
         .route("/api/agent/blobs/{digest}", get(blob))
 }
 
@@ -143,7 +155,7 @@ mod tests {
     use axum::http::{StatusCode, header};
     use protocol::blob::{BlobRef, Tree};
     use protocol::lease::LeaseResponse;
-    use protocol::result::JobStatus;
+    use protocol::result::{JobStatus, TaskRecord, TaskStatus};
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
@@ -234,6 +246,51 @@ mod tests {
         );
 
         assert_eq!(job_state(&pool, run_id, 1).await, "queued");
+    }
+
+    /// A result with a task per Nextflow task can pass axum's 2 MB default
+    /// body limit; the result route takes it, other routes still don't.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn large_results_are_accepted(pool: PgPool) {
+        let agent = setup(&pool).await;
+        launch_fastqc_multiqc(&pool).await;
+        let token = Some(agent.token.as_str());
+        let reply = call(&pool, "POST", "/api/agent/lease", token, poll()).await;
+        let lease: LeaseResponse = serde_json::from_slice(&reply.bytes).unwrap();
+        let job = lease.lease.job_id;
+
+        let mut result = fastqc_succeeded("fastqc_1__zip");
+        result.tasks = (0..20_000)
+            .map(|i| TaskRecord {
+                task_id: i,
+                hash: format!("{:02x}/{:06x}", i % 256, i),
+                name: format!("FASTQC_fastqc_1 (sample_{i})"),
+                process: "FASTQC_fastqc_1".to_string(),
+                tag: Some(format!("sample_{i}")),
+                status: TaskStatus::Completed,
+                exit_code: Some(0),
+                duration_ms: Some(12_345),
+                realtime_ms: Some(10_000),
+            })
+            .collect();
+        let report = json!({ "attempt": 1, "result": result });
+        let size = report.to_string().len();
+        assert!(size > 2 * 1024 * 1024, "only {size} bytes");
+
+        let reply = call(
+            &pool,
+            "POST",
+            &format!("/api/agent/jobs/{job}/result"),
+            token,
+            Some(report.clone()),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+        assert_eq!(reply.json(), json!({ "job_state": "succeeded" }));
+
+        // The raised limit is for results only.
+        let reply = call(&pool, "POST", "/api/agent/lease", token, Some(report)).await;
+        assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
     }
 
     #[sqlx::test(migrations = "./migrations")]
