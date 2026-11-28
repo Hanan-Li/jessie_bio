@@ -143,7 +143,7 @@ The UI needs these before or alongside each screen (they are the "frontend API d
 | Palette | `GET /api/node-specs`: every published spec with ports and types, plus a description and group (new optional spec fields) | Builder |
 | Compatible ports | In the same response, each output port lists the inputs it can connect to, computed by the compiler's `can_connect`, so the browser never re-implements type rules | Builder |
 | Pipelines | `GET /api/pipelines` (name, latest version, updated); `GET /api/pipelines/{id}` (its versions); `GET /api/pipeline-versions/{id}` (canvas, layout, run inputs with types) | Builder, launch |
-| Layout | Node positions saved with a version, outside the canvas (D1) | Builder, run page |
+| Layout | `layout` saved with a version, outside the canvas (D1, decided) | Builder, run page |
 | Datasets | `GET /api/datasets`, `GET /api/datasets/{id}` (samples, files, agent, runs that used it) | Datasets, launch |
 | Runs | `GET /api/runs?state=` with pipeline name and version, dataset names, step counts | Runs list |
 | Run page | `RunView` gains, per job, the canvas nodes it runs and `created_at`/`finished_at`; and the pipeline name and version number | Run page |
@@ -154,7 +154,7 @@ Then OpenAPI (utoipa) and a generated TypeScript client, as §9 planned, so the 
 
 ## 7. Decisions for David
 
-- **D1. Where node positions live.** Recommended: a separate optional `layout` (node id → x, y) stored on the pipeline version beside the canvas, not inside `Canvas`. The canvas stays exactly what the compiler reads (and what cache keys will hash), so moving a box can never change a run. Alternative: auto-layout only (elkjs), which is fine for 2–5 steps but loses the author's arrangement.
+- **D1. Where node positions live. Decided 2026-11-28: a separate layout.** `POST /api/pipelines { name, canvas, layout }`, where `layout` maps node ids to positions (`{ "fastqc_1": { "x": 230, "y": 50 } }`), optional (`#[serde(default)]`) and stored in a nullable `layout JSONB` column on `pipeline_versions`, as immutable as the canvas. The compiler never sees it, so the canvas stays exactly what the compiler reads (and what cache keys will hash), and moving a box can never change a run; `Canvas` keeps `deny_unknown_fields`. The UI ignores positions for nodes that no longer exist and auto-places (elkjs) nodes without one, so the server never rejects a pipeline over its layout. Rejected: positions inside each canvas node (mixes presentation into the compiler's input and the cache key), and auto-layout only (loses the author's arrangement as pipelines grow). David chose it although it adds a little to P0, for the better experience.
 - **D2. Drafts.** Recommended for v0: browser-only drafts (`localStorage`), since the server stores only valid, immutable versions. A server-side `pipeline_drafts` table (any canvas, mutable, one per pipeline and user) comes with user accounts in P1.
 - **D3. "Step" or "node" in the UI.** Recommended: "step" for scientists; the docs and code keep "node".
 - **D4. Build order** (§8): run page before builder. Recommended, because the run page can be tested against runs launched by today's scripts, and it exercises the polling and state vocabulary everything else reuses.
