@@ -714,7 +714,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 - Multi-cloud (GCP) support order
 - Node marketplace / cross-workspace template sharing
 - Parameter design: a schema per node spec, how codegen passes values to modules, and how they enter the cache key. Until then validation rejects parameters.
-- The frontend API design after P0c: read endpoints for the UI, an OpenAPI description and a generated TypeScript client (§4.3).
+- The frontend API design after P0c: read endpoints for the UI, an OpenAPI description and a generated TypeScript client (§4.3). The initial UX (`docs/UX.md`, 2026-11-28) lists the endpoints its screens need (UX §6) and the decisions behind it (UX §7; D1, node positions stored as a separate `layout`, decided 2026-11-28).
 - The inventory flow and samplesheet builder back end (P1, designed in §4.3).
 - Upload of outputs to workspace storage (customer storage or S3), which lifts the rule that dependent jobs run where their inputs are.
 - Building the trust layers (§8.4): agent-side data roots, signed node releases, agent-rendered wiring, sandboxing. Needed before the first real on-prem install.

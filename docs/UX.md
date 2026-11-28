@@ -1,0 +1,182 @@
+# Jessie's Bioinformatics Platform — Initial UX
+
+**Status:** Draft v1, design only · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
+
+The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
+
+---
+
+## 1. Scope
+
+**In the first UI ("v0"):** sign in with the development token, build and save a pipeline on a canvas, launch it against a registered dataset, watch the run, see its outputs, and see which compute environments and agents exist.
+
+**Not yet**, because the platform underneath doesn't do it yet:
+
+| Missing | Why | What v0 shows instead |
+|---|---|---|
+| Parameter forms | Specs can't declare parameters (§12) | The node inspector says "No settings for this step yet" |
+| Opening a report or downloading a file | Outputs stay on the agent's disk (§4.1) | Each output with its size, digest and where it lives (agent, path), with a copy button |
+| Creating a dataset from the browser | Digests need the bytes; the inventory flow is P1 (§4.3) | Datasets are read-only, with the `register-dataset.sh` command to add one |
+| Logs | The agent doesn't upload them | Failure reason, failed task and exit code, warnings |
+| Projects, users, roles | P1 (§8) | One implicit project; one signed-in "developer" |
+| Cache preview, analysis nodes, reports | §5.2, §3.7, §3.8 | Nothing |
+
+Each gap gets an honest empty state that says what will be there and when, never a disabled control with no explanation.
+
+## 2. Principles
+
+1. **The scientist's words, not the system's.** A canvas node is a **step**; a run input is an **input** ("Reads for FastQC"); a segment/job is never shown by default. Nextflow, segments, leases, attempts and digests live behind a "Details" disclosure for the bioinformatician.
+2. **Invalid pipelines can't be drawn** (§3.2). While a wire is being dragged, only compatible input ports light up. Server validation is the backstop, not the main feedback.
+3. **State at a glance.** Every run, step and agent has one state shown in the same pill, with the same colours everywhere (§5).
+4. **Every number points somewhere.** An output links to the step and run that made it; a run shows the pipeline version and dataset it used. Provenance is visible from day one, even before reports exist.
+5. **Honest about the walking skeleton.** A stub run is labelled as one (once the agent reports it, §12 known gaps). An agent that hasn't been seen is "Offline", not silently waiting.
+
+## 3. Information architecture
+
+A left sidebar with four places, plus the signed-in identity at the bottom:
+
+```
+Runs        (home)   list → run page
+Pipelines            list → builder (one pipeline, its versions) → launch
+Datasets             list → dataset page
+Compute              environments and their agents
+```
+
+Runs is home because the most frequent visit is "is my run done?" (Pipelines is home until the run page is built, §8). Launching starts from a pipeline (pipeline first, then data), matching `POST /api/runs { pipeline_version_id, ... }`; a "Run with this dataset" shortcut on a dataset page opens the same launch dialog with the dataset pre-filled.
+
+URLs: `/runs`, `/runs/{id}`, `/pipelines`, `/pipelines/{id}?version=3`, `/pipelines/new`, `/datasets/{id}`, `/compute`.
+
+## 4. Screens
+
+Mockups of each: a [clickable prototype](https://claude.ai/artifact/UNANZrDNizzpXsLypRy5rM) (private to David), using the real test pipeline (FastQC → MultiQC) and the ggal test data.
+
+### 4.1 Sign in
+
+One field: "Development token", stored for the browser session only (`sessionStorage`), sent as `Authorization: Bearer …`. A `401` anywhere returns here with "The token was refused. Check `JESSIE_DEV_TOKEN` on the server." Replaced by Clerk in P1 with no change to the rest of the UI.
+
+### 4.2 Runs list
+
+A table, newest first: state pill, pipeline name and version, dataset(s), compute environment, started, duration (live while running). Filters: state (All, Running, Failed, Succeeded, Cancelled). A running row shows step progress as "3 of 5 steps done". Empty state: "No runs yet. Open a pipeline and press Run."
+
+### 4.3 Run page (the run monitor)
+
+The most important screen. Three regions:
+
+- **Header:** run state pill, pipeline name and version (link), dataset (link), compute environment, started and finished times, duration. **Cancel run** while running, behind an inline confirm ("Stop this run? Steps already finished keep their outputs."); while jobs stop, the pill reads "Stopping".
+- **Graph:** the pipeline's canvas, read-only, each step coloured by its state (§5). A per-sample step shows a small "3/4 samples" counter from its tasks. Clicking a step selects it.
+- **Side panel for the selected step:** state and why (waiting for which step, failed because, skipped because which step failed), its tasks (sample, status, exit code, duration), its outputs (name, sample, size, digest shortened with copy, location "on agent `lab-server-1` at `…/results/fastqc_1__zip/gut/gut_1_fastqc.zip`"), and a **Details** disclosure: job index, attempt "2 of 3", agent, lease state, warnings.
+
+A failed run opens with the failed step selected and its failure reason at the top of the panel. A run that is `running` while every unfinished job is `queued` and no agent of its environment is online shows a banner: "Waiting for an agent in `lab-server`. No agent has checked in for 12 minutes." This is the commonest confusing state on a fresh install, and the queue alone can't tell it apart from a busy agent.
+
+Updates: poll `GET /api/runs/{id}` every 2 s while the run is unfinished, stop when it is final (TanStack Query `refetchInterval`). Server-sent events can replace polling later without changing the screen.
+
+### 4.4 Pipeline builder
+
+- **Palette (left):** steps grouped by what they do (Quality control, Alignment, …; grouping comes from a spec field to add, falling back to "Other"), each with a one-line description and its input and output types as chips. Search box. Drag onto the canvas, or double-click to add.
+- **Canvas (centre, React Flow):** steps as cards with typed ports. Port colour comes from the semantic type (FASTQ, QC report, HTML report, …), and the port's shape from cardinality: a circle for per-sample, a square for per-dataset, so a gather edge (circle → square) is visible. Dragging from an output dims every incompatible input. An unconnected input is drawn as an **input slot** on the canvas edge ("Reads: FASTQ, paired, one per sample"), since it becomes a run input at launch.
+- **Inspector (right):** the selected step: name and version (a version picker when several exist), description, ports with their types in words, "No settings for this step yet".
+- **Toolbar:** pipeline name, version picker ("v3, saved 28 Nov"), **Save as new version**, **Run**, and a validity indicator ("Ready to run" / "2 problems").
+
+Validation: every change is sent to `POST /api/validate` after 500 ms of quiet. Each error is drawn on the node or edge it names, and listed in a problems drawer (§5.2). Save and Run are disabled with the reason shown while there are problems.
+
+Versions are immutable (§4.3), so editing a saved version edits a **draft** that becomes the next version on save. An invalid draft can't be saved to the server today, so v0 keeps drafts in the browser (`localStorage`, per pipeline) and says so: "Draft kept in this browser." (D2, decided.)
+
+### 4.5 Launch dialog
+
+Opened from **Run** in the builder (or from a dataset). Three short steps in one dialog:
+
+1. **Where:** pick a compute environment. Each option shows its agents' status ("1 online"). Choosing one with no agent online is allowed with a warning: the run will wait.
+2. **Inputs:** one row per input slot ("Reads for FastQC: FASTQ, paired, per sample"), each with a dataset picker. The picker lists only datasets on agents of the chosen environment; others are listed greyed with why ("on `cloud-1`, not in this environment"). Next to the choice: "4 samples, 8 files".
+3. **Review and launch:** pipeline and version, environment, inputs. **Launch** calls `POST /api/runs` and navigates to the new run page.
+
+Errors from the server's launch checks (`invalid_launch`, §4.3) are shown on the row they concern (a missing input, a dataset on the wrong agent, single-end files for a paired input), since each detail names its input.
+
+### 4.6 Datasets
+
+List: name, samples, files, total size, where it is (agent and environment), registered. Dataset page: samples with their files (path, size, digest), the runs that used it (provenance from `run_inputs`), and **Run with this dataset**. "Add dataset" opens a panel explaining that datasets are registered from the machine that holds the files, with the `scripts/register-dataset.sh` command filled in for the chosen agent. The samplesheet builder (§3.5) replaces this panel in P1.
+
+### 4.7 Compute
+
+Environments as sections: Nextflow version, time limit, and its agents. Each agent: name, state (§5.1), agent version, last seen, current job (link to its run). "Add agent" shows the `api create-agent` command, since tokens are created by a setup command (§4.3).
+
+## 5. State vocabulary
+
+### 5.1 One pill per state
+
+| Object | Stored state | Label | Colour |
+|---|---|---|---|
+| Run | `running` | Running (or Stopping, Waiting for an agent: §4.3) | blue |
+| Run | `succeeded` / `failed` / `cancelled` | Succeeded / Failed / Cancelled | green / red / grey |
+| Step (from its job) | `blocked` | Waiting for *previous step* | grey outline |
+| Step | `queued` | Queued | grey |
+| Step | `leased` | Running; Stopping if `cancel_requested`; "Retry 2 of 3" beside it when `attempt > 1` | blue |
+| Step | `succeeded` | Done | green |
+| Step | `failed` | Failed | red |
+| Step | `skipped` | Skipped: *upstream step* failed | grey, struck |
+| Step | `cancelled` | Cancelled | grey |
+| Task | `completed` / `cached` / `failed` / `aborted` / other | Done / Reused / Failed / Stopped / Other | green / green outline / red / grey / grey |
+| Agent | lease poll within 1 min, or holds a live lease | Online (Busy with a job) | green |
+| Agent | otherwise, or never seen | Offline (last seen 2 h ago) / Never connected | grey |
+
+A step's state is its job's state: steps in one segment share a job, so FastQC and MultiQC run "together" when they are one segment. Within a running job, a step is shown Done once every task of its process has completed, so the graph still moves step by step. Task names carry the process alias (`FASTQC_fastqc_1 (gut)`), which maps a task to its step.
+
+Colour is never the only signal: each pill has its label, and Failed and Skipped have icons.
+
+### 5.2 Validation errors in plain words
+
+| `code` | Shown on | Message |
+|---|---|---|
+| `type_mismatch` | the edge | "FastQC's HTML report can't feed MultiQC: it needs QC reports." |
+| `input_connected_twice` | the input port | "This input already has a connection. Remove one." |
+| `cycle` | the nodes | "These steps form a loop. Pipelines run in one direction." |
+| `unknown_spec` | the node | "This step (fastqc 9.9.9) is no longer in the library. Choose another version." |
+| `unknown_node`, `unknown_input_port`, `unknown_output_port` | the edge | "This connection points to a step or port that doesn't exist." (should only follow an old draft) |
+| `duplicate_node_id`, `invalid_node_id` | the node | Fixed by the UI, which generates ids (`fastqc_1`); shown only for a hand-edited canvas |
+| `unsupported_params` | the node | "Settings aren't supported yet." |
+
+## 6. What the API needs
+
+The UI needs these before or alongside each screen (they are the "frontend API design" item in DESIGN.md §12). All are reads except layout, and none changes the queue.
+
+| Need | Endpoint or change | For |
+|---|---|---|
+| Palette | `GET /api/node-specs`: every published spec with ports and types, plus a description and group (new optional spec fields) | Builder |
+| Compatible ports | In the same response, each output port lists the inputs it can connect to, computed by the compiler's `can_connect`, so the browser never re-implements type rules | Builder |
+| Pipelines | `GET /api/pipelines` (name, latest version, updated); `GET /api/pipelines/{id}` (its versions); `GET /api/pipeline-versions/{id}` (canvas, layout, run inputs with types) | Builder, launch |
+| Layout | `layout` saved with a version, outside the canvas (D1, decided) | Builder, run page |
+| Datasets | `GET /api/datasets`, `GET /api/datasets/{id}` (samples, files, agent, runs that used it) | Datasets, launch |
+| Runs | `GET /api/runs?state=` with pipeline name and version, dataset names, step counts | Runs list |
+| Run page | `RunView` gains, per job, the canvas nodes it runs and `created_at`/`finished_at`; and the pipeline name and version number | Run page |
+| Compute | `GET /api/compute-envs` with agents, `last_seen_at` and current lease | Compute, launch |
+| Browser access | Same-origin: the Next.js dev server proxies `/api/*` to the API (rewrites), so no CORS layer is needed; in production one proxy serves both | All |
+
+Then OpenAPI (utoipa) and a generated TypeScript client, as §9 planned, so the frontend's types come from the Rust structs.
+
+## 7. Decisions for David
+
+- **D1. Where node positions live. Decided 2026-11-28: a separate layout.** `POST /api/pipelines { name, canvas, layout }`, where `layout` maps node ids to positions (`{ "fastqc_1": { "x": 230, "y": 50 } }`), optional (`#[serde(default)]`) and stored in a nullable `layout JSONB` column on `pipeline_versions`, as immutable as the canvas. The compiler never sees it, so the canvas stays exactly what the compiler reads (and what cache keys will hash), and moving a box can never change a run; `Canvas` keeps `deny_unknown_fields`. The UI ignores positions for nodes that no longer exist and auto-places (elkjs) nodes without one, so the server never rejects a pipeline over its layout. Rejected: positions inside each canvas node (mixes presentation into the compiler's input and the cache key), and auto-layout only (loses the author's arrangement as pipelines grow). David chose it although it adds a little to P0, for the better experience.
+- **D2. Drafts. Decided 2026-11-28: in the browser for v0.** Unsaved work lives in `localStorage` (per pipeline, canvas plus layout), since the server stores only valid, immutable versions; the builder says "Draft kept in this browser", so nobody expects it on another machine. A draft is lost if browser data is cleared, and saving it as a version is how work is kept. David judged server-side drafts unnecessary for now; a `pipeline_drafts` table (any canvas, mutable, one per pipeline and user) can come with user accounts in P1 if needed.
+- **D3. "Step" or "node" in the UI. Decided 2026-11-28: "step".** Scientists see "step" everywhere in the UI (palette, canvas, run page); the docs, code and API keep "node", the bioinformatician's and the compiler's word.
+- **D4. Build order. Decided 2026-11-28: builder first** (§8), so the core no-code experience (build a pipeline, launch it) is available first. Considered: the run page first (only read endpoints, testable against script-launched runs, but the UI only watches for a while), and a thin slice (run page, launch, then builder). Accepted costs: more API work before the first screen appears (specs with compatible ports, pipelines read back, `layout`), and until the run page lands a launch ends on a confirmation with the run id rather than a live view.
+
+## 8. Build order
+
+Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
+
+1. API for the builder: `GET /api/node-specs` with compatible inputs per output port, `GET /api/pipelines`, `GET /api/pipelines/{id}`, `GET /api/pipeline-versions/{id}`, and the optional `layout` on save (D1), tested with `#[sqlx::test]`.
+2. `web/` skeleton: Next.js, shadcn/ui, TanStack Query, the `/api` proxy, sign-in, sidebar, pipelines list (home until the runs list exists).
+3. Builder, part 1: palette, canvas with typed ports and compatible-port highlighting, input slots, browser drafts (D2), layout.
+4. Builder, part 2: live validation with errors on steps and edges, the problems drawer, save as a new version, the version picker.
+5. API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` with agents.
+6. Launch dialog, ending on a confirmation with the run id until the run page exists.
+7. API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
+8. Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.
+9. Datasets and compute pages.
+10. OpenAPI and the generated client, replacing hand-written types (can move earlier once the endpoint count justifies it).
+
+Frontend tests: component tests for the state vocabulary and error mapping (pure functions), and one Playwright test in the end-to-end CI job: launch from the UI, watch the stub run reach Succeeded.
+
+## 9. Later
+
+- **P1:** samplesheet builder in Datasets (§3.5), parameter forms in the inspector, reports on the run page (§3.7), cache preview in the launch dialog (§5.2), logs, projects and members.
+- Live updates over server-sent events, if polling ever costs too much.
