@@ -373,7 +373,7 @@ As built (PR 4), each entry of `details` is the error's own fields with its kind
 
 Compilation happens synchronously inside the request: the compiler takes milliseconds and does no I/O, and it keeps development simple. It can move to a background step if pipelines ever grow large enough to matter.
 
-**The node library at startup.** The API loads `nodes/` (`load_library`) and writes each spec into `node_specs` and each module into `blobs`, in one transaction. Immutability is enforced here, not just by convention: each row records the digest of the spec as the API serializes it (so reformatting `spec.json` isn't a change) and of its module, and if `fastqc/0.1.0` already exists with different content, startup fails ("published versions never change, so publish the change as a new version") and nothing is written.
+**The node library at startup.** The API loads `nodes/` (`load_library`) and writes each spec into `node_specs` and each module into `blobs`, in one transaction. Immutability is enforced here, not just by convention: each row records the digest of the spec as the API serializes it (so reformatting `spec.json` isn't a change) and of its module, and if `fastqc/0.1.0` already exists with different content, startup fails ("published versions never change, so publish the change as a new version") and nothing is written. The transaction first takes a Postgres advisory lock (`pg_advisory_xact_lock`), so API replicas starting together publish one at a time: the second waits for the first to commit, then finds every node already published.
 
 **Datasets and input digests.** A digest can only be computed by something that reads the bytes, and the control plane never does (§4).
 
@@ -742,7 +742,6 @@ Guiding principle: **buy everything that isn't the product.** The product is the
   - An agent runs one job at a time. Fine with the local executor; with Slurm one agent could supervise many runs, so `serve` will want a concurrency limit.
   - A `JobResult` lists every task in one body. The result route now accepts 64 MiB (it had axum's 2 MB default, so a run of roughly 10,000 tasks got `413`, was retried, reaped, and failed after 3 attempts). For much larger runs, tasks should be reported incrementally; the agent's 15 s request timeout also bounds how large a result a slow link can upload.
   - Logging is `println!`: no `tracing`, request ids or metrics (leases, results by status, reaper takes, lease-lost 409s).
-  - Two API replicas starting together can conflict while publishing the node library; a `pg_advisory_xact_lock` at the start of `node_library::sync` serializes them (migrations already take one).
   - No request timeouts on handlers; a slow query holds one of the pool's 10 connections (`tower_http::timeout`).
   - Nothing is ever deleted: `jobs` (with full task lists in `result`) and `blobs` only grow, and agents never clean up `jobs/<id>/<attempt>/` directories. Needs a retention decision before P1 (archive finished jobs, delete attempts that lost); foreign keys have no `ON DELETE` until then.
   - Container images are pulled when a run first needs them; a "warm the library's images" step on agents would make first runs predictable.
