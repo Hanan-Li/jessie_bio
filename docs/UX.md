@@ -79,7 +79,7 @@ Updates: poll `GET /api/runs/{id}` every 2 s while the run is unfinished, stop w
 
 Validation: every change is sent to `POST /api/validate` after 500 ms of quiet. Each error is drawn on the node or edge it names, and listed in a problems drawer (§5.2). Save and Run are disabled with the reason shown while there are problems.
 
-Versions are immutable (§4.3), so editing a saved version edits a **draft** that becomes the next version on save. An invalid draft can't be saved to the server today, so v0 keeps drafts in the browser (`localStorage`, per pipeline) and says so: "Draft kept in this browser." (Decision D2.)
+Versions are immutable (§4.3), so editing a saved version edits a **draft** that becomes the next version on save. An invalid draft can't be saved to the server today, so v0 keeps drafts in the browser (`localStorage`, per pipeline) and says so: "Draft kept in this browser." (D2, decided.)
 
 ### 4.5 Launch dialog
 
@@ -155,7 +155,7 @@ Then OpenAPI (utoipa) and a generated TypeScript client, as §9 planned, so the 
 ## 7. Decisions for David
 
 - **D1. Where node positions live. Decided 2026-11-28: a separate layout.** `POST /api/pipelines { name, canvas, layout }`, where `layout` maps node ids to positions (`{ "fastqc_1": { "x": 230, "y": 50 } }`), optional (`#[serde(default)]`) and stored in a nullable `layout JSONB` column on `pipeline_versions`, as immutable as the canvas. The compiler never sees it, so the canvas stays exactly what the compiler reads (and what cache keys will hash), and moving a box can never change a run; `Canvas` keeps `deny_unknown_fields`. The UI ignores positions for nodes that no longer exist and auto-places (elkjs) nodes without one, so the server never rejects a pipeline over its layout. Rejected: positions inside each canvas node (mixes presentation into the compiler's input and the cache key), and auto-layout only (loses the author's arrangement as pipelines grow). David chose it although it adds a little to P0, for the better experience.
-- **D2. Drafts.** Recommended for v0: browser-only drafts (`localStorage`), since the server stores only valid, immutable versions. A server-side `pipeline_drafts` table (any canvas, mutable, one per pipeline and user) comes with user accounts in P1.
+- **D2. Drafts. Decided 2026-11-28: in the browser for v0.** Unsaved work lives in `localStorage` (per pipeline, canvas plus layout), since the server stores only valid, immutable versions; the builder says "Draft kept in this browser", so nobody expects it on another machine. A draft is lost if browser data is cleared, and saving it as a version is how work is kept. David judged server-side drafts unnecessary for now; a `pipeline_drafts` table (any canvas, mutable, one per pipeline and user) can come with user accounts in P1 if needed.
 - **D3. "Step" or "node" in the UI.** Recommended: "step" for scientists; the docs and code keep "node".
 - **D4. Build order** (§8): run page before builder. Recommended, because the run page can be tested against runs launched by today's scripts, and it exercises the polling and state vocabulary everything else reuses.
 
