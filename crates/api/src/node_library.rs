@@ -11,10 +11,16 @@ use compiler::library::LibraryNode;
 use compiler::spec::{NodeSpec, SpecRegistry};
 use protocol::blob::Blob;
 use protocol::digest::{HashAlgorithm, digest_bytes};
-use sqlx::PgPool;
 use sqlx::types::Json;
+use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::blobs::insert_blob;
+
+/// The key of the advisory lock that serializes syncs. Advisory locks are
+/// named by a number the application picks; this is "jessienl" in ASCII,
+/// so it can't collide with the lock sqlx takes while migrating (that one
+/// is derived from the database name).
+const SYNC_LOCK_KEY: i64 = 0x6a65_7373_6965_6e6c;
 
 /// What a sync did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +37,27 @@ pub async fn sync(
     // One transaction for the whole library: either every node is
     // published or (on any conflict) none is.
     let mut tx = pool.begin().await?;
+    let report = sync_in(&mut tx, nodes, algorithm).await?;
+    tx.commit().await?;
+    Ok(report)
+}
+
+/// The work of [`sync`], inside a transaction the caller commits (a test
+/// holds one open to stand in for a replica that is mid-sync).
+async fn sync_in(
+    tx: &mut Transaction<'_, Postgres>,
+    nodes: Vec<LibraryNode>,
+    algorithm: HashAlgorithm,
+) -> anyhow::Result<SyncReport> {
+    // Two API replicas starting together would both find a node missing,
+    // both insert it, and the second would fail on the primary key. The
+    // lock makes a second sync wait for the first to commit; it then finds
+    // every node published. `xact`: Postgres releases it when the
+    // transaction ends, so a crash can't leave it held.
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(SYNC_LOCK_KEY)
+        .execute(&mut **tx)
+        .await?;
     let mut report = SyncReport {
         published: 0,
         unchanged: 0,
@@ -45,7 +72,7 @@ pub async fn sync(
             .module_source
             .map(|source| Blob::new(algorithm, source.into_bytes()));
         if let Some(blob) = &module {
-            insert_blob(&mut tx, blob).await?;
+            insert_blob(tx, blob).await?;
         }
         let module_digest = module
             .as_ref()
@@ -57,7 +84,7 @@ pub async fn sync(
         )
         .bind(&spec.id)
         .bind(&spec.version)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
 
         match existing {
@@ -71,7 +98,7 @@ pub async fn sync(
                 .bind(Json(spec))
                 .bind(&spec_digest)
                 .bind(&module_digest)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
                 .with_context(|| format!("publishing {} {}", spec.id, spec.version))?;
                 report.published += 1;
@@ -90,7 +117,6 @@ pub async fn sync(
         }
     }
 
-    tx.commit().await?;
     Ok(report)
 }
 
@@ -181,6 +207,63 @@ mod tests {
             }
         );
         assert_eq!(count(&pool, "SELECT count(*) FROM blobs").await, 2);
+    }
+
+    /// Two replicas starting together. The first is mid-sync (its
+    /// transaction open, nothing committed) when the second starts; the
+    /// second must wait for it and then find everything published,
+    /// rather than insert the same rows and fail on the primary key.
+    ///
+    /// The nodes have no modules here: a module's blob insert happens to
+    /// make the second sync wait on the first's blob row, which hides the
+    /// race. Nothing guarantees every node has a module, so the test
+    /// doesn't lean on that.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_second_sync_waits_for_the_first(pool: PgPool) {
+        let library = || {
+            let mut nodes = repo_library();
+            for node in &mut nodes {
+                node.module_source = None;
+            }
+            nodes
+        };
+        let mut first = pool.begin().await.unwrap();
+        let report = sync_in(&mut first, library(), SHA).await.unwrap();
+        assert_eq!(report.published, 2);
+
+        // `tokio::spawn` runs the second sync as its own task, so it can
+        // block in Postgres while this test carries on. The task must own
+        // what it uses (`async move`), so it gets a clone of the pool
+        // handle, which shares the same connections.
+        let second = tokio::spawn({
+            let pool = pool.clone();
+            async move { sync(&pool, library(), SHA).await }
+        });
+
+        // Wait until the second sync is blocked on a lock the first holds.
+        // (Without the advisory lock it blocks too, on the first's
+        // uncommitted row, and then fails once the first commits.)
+        loop {
+            let waiting = count(
+                &pool,
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
+            )
+            .await;
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        first.commit().await.unwrap();
+
+        let report = second.await.unwrap().unwrap();
+        assert_eq!(
+            report,
+            SyncReport {
+                published: 0,
+                unchanged: 2
+            }
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
