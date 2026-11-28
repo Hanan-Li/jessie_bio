@@ -5,8 +5,8 @@ canvas, which compiles to Nextflow DSL2. Design: [`docs/DESIGN.md`](docs/DESIGN.
 Background and decisions: [`docs/CONTEXT.md`](docs/CONTEXT.md).
 
 Current stage: P0a (the compiler) and P0b (the agent in local mode) are done;
-P0c, the control plane, is built except its end-to-end test in CI
-(DESIGN.md §4.3 lists the order).
+P0c, the control plane, is built and tested end to end in CI
+(DESIGN.md §4.3 lists the build order).
 
 ## Layout
 
@@ -20,6 +20,7 @@ nodes/             the node library: one directory per node version (spec, modul
 scripts/           stub-run.sh: compile the test canvas, lint it, stub-run it with the agent
                    dev-db.sh: start the development Postgres in Docker
                    register-dataset.sh: hash files and register them as a dataset with the API
+                   e2e.sh: the end-to-end test: API, agent serve, a launched run, its digests
 ```
 
 ## Requirements
@@ -54,6 +55,7 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked       # needs DATABASE_URL (see above) for the api tests
 nextflow lint nodes/
 scripts/stub-run.sh      # compile + lint + stub run, no containers or real data
+scripts/e2e.sh           # API + agent serve + a launched run, stub-run (needs DATABASE_URL)
 ```
 
 ## Compile a canvas
@@ -209,3 +211,20 @@ Each attempt runs in `out/agent/jobs/<job_id>/<attempt>/` (the lease, the
 project, the input manifests and the run directory); project files are cached
 by digest in `~/.cache/jessie-agent/blobs` (`--cache-dir` to change). Leave out
 `--stub` for real runs with Docker.
+
+## End-to-end test
+
+`scripts/e2e.sh` checks the whole P0c spine with one command, and CI runs it
+on every pull request (the `e2e` job). It builds `api` and `agent`, starts the
+API on `127.0.0.1:8471` and creates a compute environment and agent with a
+random suffix (so your development database is fine), saves the test canvas,
+registers two samples, launches a run, and starts `agent serve --stub`. Then it
+waits for `succeeded` and checks the run status: 3 completed tasks, the 5
+expected outputs, and each output's digest and size against the file on disk.
+
+```bash
+export DATABASE_URL=postgres://jessie:jessie@localhost:5433/jessie
+scripts/e2e.sh            # needs Java 17+, Nextflow, curl, jq; ~10 s after the build
+```
+
+On a failure it prints the last lines of the API's and the agent's logs.

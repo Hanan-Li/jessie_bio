@@ -68,3 +68,36 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: scripts/stub-run.sh
+
+  # The control plane end to end (DESIGN.md §4.3): the API and `agent serve`
+  # against real Postgres, a run launched through the UI endpoints, stub-run
+  # by real Nextflow, its tasks and output digests checked.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: jessie
+          POSTGRES_PASSWORD: jessie
+          POSTGRES_DB: jessie
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U jessie"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://jessie:jessie@localhost:5432/jessie
+      NXF_VER: 26.10.5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: curl -fsSL https://get.nextflow.io | bash && sudo mv nextflow /usr/local/bin/
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/e2e.sh
