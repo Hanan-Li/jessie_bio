@@ -1,0 +1,43 @@
+/**
+ * Port types in the scientist's words (docs/UX.md §2.1, §4.4):
+ * `{ format: "fastq", paired: true }` + `per_sample` →
+ * "FASTQ, paired, one per sample".
+ */
+import type { Cardinality, SemanticType } from "@/lib/api/types";
+
+const FORMATS: Record<string, string> = {
+  fastq: "FASTQ",
+  bam: "BAM",
+  qc_report: "QC report",
+  html_report: "HTML report",
+};
+
+export function formatName(type: SemanticType): string {
+  return FORMATS[type.format] ?? type.format.replaceAll("_", " ");
+}
+
+export function typeInWords(type: SemanticType, cardinality?: Cardinality): string {
+  const parts = [formatName(type)];
+  if (type.paired !== undefined) parts.push(type.paired ? "paired" : "single-end");
+  if (type.sorted) parts.push("sorted");
+  if (type.indexed) parts.push("indexed");
+  if (cardinality) parts.push(cardinality === "per_sample" ? "one per sample" : "one per dataset");
+  return parts.join(", ");
+}
+
+/**
+ * Port colour by format: the same format is the same colour everywhere, so
+ * matching ports are easy to spot. Full class names, written out, because
+ * Tailwind only generates classes it can find in the source. The trailing
+ * `!` makes them win over React Flow's own handle colour.
+ */
+const COLOURS: Record<string, string> = {
+  fastq: "bg-sky-500!",
+  bam: "bg-emerald-500!",
+  qc_report: "bg-amber-500!",
+  html_report: "bg-violet-500!",
+};
+
+export function portColour(type: SemanticType): string {
+  return COLOURS[type.format] ?? "bg-slate-500!";
+}

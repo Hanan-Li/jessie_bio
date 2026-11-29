@@ -9,15 +9,45 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { PipelineList } from "./types";
+import type { NodeSpecList, PipelineList, PipelineVersionView, PipelineView } from "./types";
 
 export const queryKeys = {
   pipelines: ["pipelines"] as const,
+  pipeline: (id: string) => ["pipelines", id] as const,
+  pipelineVersion: (id: string) => ["pipeline-versions", id] as const,
+  nodeSpecs: ["node-specs"] as const,
 };
 
 export function usePipelines() {
   return useQuery({
     queryKey: queryKeys.pipelines,
     queryFn: () => api<PipelineList>("/api/pipelines"),
+  });
+}
+
+export function usePipeline(id: string) {
+  return useQuery({
+    queryKey: queryKeys.pipeline(id),
+    queryFn: () => api<PipelineView>(`/api/pipelines/${encodeURIComponent(id)}`),
+  });
+}
+
+/** `id` may be unknown until the pipeline's versions have loaded. */
+export function usePipelineVersion(id: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.pipelineVersion(id ?? ""),
+    queryFn: () => api<PipelineVersionView>(`/api/pipeline-versions/${encodeURIComponent(id!)}`),
+    enabled: id !== undefined,
+    // A version never changes once saved.
+    staleTime: Infinity,
+  });
+}
+
+/** The palette. The node library only changes when the API restarts. */
+export function useNodeSpecs() {
+  return useQuery({
+    queryKey: queryKeys.nodeSpecs,
+    queryFn: () => api<NodeSpecList>("/api/node-specs"),
+    staleTime: 5 * 60_000,
   });
 }

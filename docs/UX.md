@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — Initial UX
 
-**Status:** Draft v1, being built (§8 steps 1-2 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
+**Status:** Draft v1, being built (§8 steps 1-3 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
 
 The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
 
@@ -73,7 +73,7 @@ Updates: poll `GET /api/runs/{id}` every 2 s while the run is unfinished, stop w
 ### 4.4 Pipeline builder
 
 - **Palette (left):** steps grouped by what they do (Quality control, Alignment, …; grouping comes from a spec field to add, falling back to "Other"), each with a one-line description and its input and output types as chips. Search box. Drag onto the canvas, or double-click to add.
-- **Canvas (centre, React Flow):** steps as cards with typed ports. Port colour comes from the semantic type (FASTQ, QC report, HTML report, …), and the port's shape from cardinality: a circle for per-sample, a square for per-dataset, so a gather edge (circle → square) is visible. Dragging from an output dims every incompatible input. An unconnected input is drawn as an **input slot** on the canvas edge ("Reads: FASTQ, paired, one per sample"), since it becomes a run input at launch.
+- **Canvas (centre, React Flow):** steps as cards with typed ports. Port colour comes from the semantic type (FASTQ, QC report, HTML report, …), and the port's shape from cardinality: a circle for per-sample, a square for per-dataset, so a gather edge (circle → square) is visible. Dragging from an output dims every incompatible input. An unconnected input is drawn as an **input slot** under its port, inside the card ("Run input: FASTQ, paired, one per sample"), since it becomes a run input at launch. (First drawn outside the card, at the canvas edge; it was clipped at the screen edge and could sit on a neighbouring step.)
 - **Inspector (right):** the selected step: name and version (a version picker when several exist), description, ports with their types in words, "No settings for this step yet".
 - **Toolbar:** pipeline name, version picker ("v3, saved 28 Nov"), **Save as new version**, **Run**, and a validity indicator ("Ready to run" / "2 problems").
 
@@ -154,7 +154,7 @@ Then OpenAPI (utoipa) and a generated TypeScript client, as §9 planned, so the 
 
 ## 7. Decisions for David
 
-- **D1. Where node positions live. Decided 2026-11-28: a separate layout.** `POST /api/pipelines { name, canvas, layout }`, where `layout` maps node ids to positions (`{ "fastqc_1": { "x": 230, "y": 50 } }`), optional (`#[serde(default)]`) and stored in a nullable `layout JSONB` column on `pipeline_versions`, as immutable as the canvas. The compiler never sees it, so the canvas stays exactly what the compiler reads (and what cache keys will hash), and moving a box can never change a run; `Canvas` keeps `deny_unknown_fields`. The UI ignores positions for nodes that no longer exist and auto-places (elkjs) nodes without one, so the server never rejects a pipeline over its layout. Rejected: positions inside each canvas node (mixes presentation into the compiler's input and the cache key), and auto-layout only (loses the author's arrangement as pipelines grow). David chose it although it adds a little to P0, for the better experience.
+- **D1. Where node positions live. Decided 2026-11-28: a separate layout.** `POST /api/pipelines { name, canvas, layout }`, where `layout` maps node ids to positions (`{ "fastqc_1": { "x": 230, "y": 50 } }`), optional (`#[serde(default)]`) and stored in a nullable `layout JSONB` column on `pipeline_versions`, as immutable as the canvas. The compiler never sees it, so the canvas stays exactly what the compiler reads (and what cache keys will hash), and moving a box can never change a run; `Canvas` keeps `deny_unknown_fields`. The UI ignores positions for nodes that no longer exist and auto-places nodes without one (§10), so the server never rejects a pipeline over its layout. Rejected: positions inside each canvas node (mixes presentation into the compiler's input and the cache key), and auto-layout only (loses the author's arrangement as pipelines grow). David chose it although it adds a little to P0, for the better experience.
 - **D2. Drafts. Decided 2026-11-28: in the browser for v0.** Unsaved work lives in `localStorage` (per pipeline, canvas plus layout), since the server stores only valid, immutable versions; the builder says "Draft kept in this browser", so nobody expects it on another machine. A draft is lost if browser data is cleared, and saving it as a version is how work is kept. David judged server-side drafts unnecessary for now; a `pipeline_drafts` table (any canvas, mutable, one per pipeline and user) can come with user accounts in P1 if needed.
 - **D3. "Step" or "node" in the UI. Decided 2026-11-28: "step".** Scientists see "step" everywhere in the UI (palette, canvas, run page); the docs, code and API keep "node", the bioinformatician's and the compiler's word.
 - **D4. Build order. Decided 2026-11-28: builder first** (§8), so the core no-code experience (build a pipeline, launch it) is available first. Considered: the run page first (only read endpoints, testable against script-launched runs, but the UI only watches for a while), and a thin slice (run page, launch, then builder). Accepted costs: more API work before the first screen appears (specs with compatible ports, pipelines read back, `layout`), and until the run page lands a launch ends on a confirmation with the run id rather than a live view.
@@ -165,7 +165,7 @@ Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 
 1. *(Done.)* API for the builder: `GET /api/node-specs` with compatible inputs per output port, `GET /api/pipelines`, `GET /api/pipelines/{id}`, `GET /api/pipeline-versions/{id}`, and the optional `layout` on save (D1), tested with `#[sqlx::test]`.
 2. *(Done.)* `web/` skeleton: Next.js, shadcn/ui, TanStack Query, the `/api` proxy, sign-in, sidebar, pipelines list (home until the runs list exists).
-3. Builder, part 1: palette, canvas with typed ports and compatible-port highlighting, input slots, browser drafts (D2), layout.
+3. *(Done.)* Builder, part 1: palette, canvas with typed ports and compatible-port highlighting, input slots, browser drafts (D2), layout.
 4. Builder, part 2: live validation with errors on steps and edges, the problems drawer, save as a new version, the version picker.
 5. API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` with agents.
 6. Launch dialog, ending on a confirmation with the run id until the run page exists.
@@ -185,7 +185,7 @@ Frontend tests: component tests for the state vocabulary and error mapping (pure
 
 Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. The aim is a thin, well-tested browser layer in which the Rust API stays the single source of truth.
 
-**Shape.** `web/` at the repo root: Next.js (App Router) with TypeScript, used as a client-rendered app. Next never fetches data on its own server, so the Rust API is the only backend; its one server-side job is the `/api/*` proxy (§6), so no CORS layer is needed. Routes: `/sign-in`, `/pipelines`, `/pipelines/new`, `/pipelines/[id]` (the builder, `?version=` picks a version), later `/runs`, `/runs/[id]`, `/datasets`, `/compute`. Components come from shadcn/ui (Radix plus Tailwind, copied into the repo), the canvas is React Flow, and elkjs places steps that have no saved position.
+**Shape.** `web/` at the repo root: Next.js (App Router) with TypeScript, used as a client-rendered app. Next never fetches data on its own server, so the Rust API is the only backend; its one server-side job is the `/api/*` proxy (§6), so no CORS layer is needed. Routes: `/sign-in`, `/pipelines`, `/pipelines/new`, `/pipelines/[id]` (the builder, `?version=` picks a version), later `/runs`, `/runs/[id]`, `/datasets`, `/compute`. Components come from shadcn/ui (Radix plus Tailwind, copied into the repo), the canvas is React Flow, and a small layered layout places steps that have no saved position (as built, step 3).
 
 **Layers, bottom up.**
 
@@ -205,5 +205,14 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - The Geist font (the "nova" preset's) through `next/font`: downloaded once at build time and served by the app, so browsers never contact Google.
 - Places that aren't built yet (Runs, Datasets, Compute) are in the sidebar with an honest empty state saying what will be there and what to do meanwhile (§1).
 - Prettier formats `web/` (`npm run format`), like `cargo fmt` for Rust.
+
+**As built (step 3, the builder's first part).**
+- Every edit is a typed **canvas operation** (`web/lib/builder/operations.ts`: `add_step`, `remove_step`, `connect`, `disconnect`), applied by a pure function, the same set the AI assistant will use (docs/AI_ASSISTANT.md §1). Step ids are `<spec>_<n>`, the smallest free number.
+- **Undo is by snapshot** (David's decision, AI_ASSISTANT.md §4): the Zustand store copies canvas and layout at the start of a change and undo restores the copy. One history: a group of operations is one entry, a drag is one entry (`beginChange` at drag start, `endChange` at drag stop, nothing recorded if nothing moved), and an assistant turn will be one entry. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
+- **Positions:** steps without one go one column right of the steps that feed them, in the first free row (`web/lib/builder/layout.ts`), instead of elkjs: pipelines are a handful of steps, and this is a few lines with no dependency. elkjs can replace it if wiring gets dense.
+- **Compatible ports:** while a wire is dragged, every port it can't attach to fades; `isValidConnection` refuses the drop. The rules are the server's `connects_to`, plus structure the UI can check alone: not the same step, input not already fed, no loop.
+- **Drafts:** one per pipeline in `localStorage` (`jessie.draft.<pipeline id>`, `jessie.draft.new` for an unsaved one), written 300 ms after a change and removed when the draft matches the saved version again. A pipeline with a draft opens on the draft (and its base version), so unsaved work is never hidden; otherwise `?version=N`, else the latest. The version picker (step 4) refines this.
+- **React Flow 12.12**, not 13: 13 was a two-week-old major release when this was built.
+- The pipeline's name is editable only while it is new: saving under another name would start another pipeline. Save, validation and the inspector are step 4; until then the toolbar says "Saving comes in the next update".
 
 **Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.
