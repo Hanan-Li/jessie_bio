@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — Initial UX
 
-**Status:** Draft v1, being built (§8 steps 1-3 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
+**Status:** Draft v1, being built (§8 steps 1-4 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
 
 The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
 
@@ -166,7 +166,7 @@ Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 1. *(Done.)* API for the builder: `GET /api/node-specs` with compatible inputs per output port, `GET /api/pipelines`, `GET /api/pipelines/{id}`, `GET /api/pipeline-versions/{id}`, and the optional `layout` on save (D1), tested with `#[sqlx::test]`.
 2. *(Done.)* `web/` skeleton: Next.js, shadcn/ui, TanStack Query, the `/api` proxy, sign-in, sidebar, pipelines list (home until the runs list exists).
 3. *(Done.)* Builder, part 1: palette, canvas with typed ports and compatible-port highlighting, input slots, browser drafts (D2), layout.
-4. Builder, part 2: live validation with errors on steps and edges, the problems drawer, save as a new version, the version picker.
+4. *(Done.)* Builder, part 2: live validation with errors on steps and edges, the problems drawer, save as a new version, the version picker.
 5. API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` with agents.
 6. Launch dialog, ending on a confirmation with the run id until the run page exists.
 7. API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
@@ -211,8 +211,17 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - **Undo is by snapshot** (David's decision, AI_ASSISTANT.md §4): the Zustand store copies canvas and layout at the start of a change and undo restores the copy. One history: a group of operations is one entry, a drag is one entry (`beginChange` at drag start, `endChange` at drag stop, nothing recorded if nothing moved), and an assistant turn will be one entry. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
 - **Positions:** steps without one go one column right of the steps that feed them, in the first free row (`web/lib/builder/layout.ts`), instead of elkjs: pipelines are a handful of steps, and this is a few lines with no dependency. elkjs can replace it if wiring gets dense.
 - **Compatible ports:** while a wire is dragged, every port it can't attach to fades; `isValidConnection` refuses the drop. The rules are the server's `connects_to`, plus structure the UI can check alone: not the same step, input not already fed, no loop.
-- **Drafts:** one per pipeline in `localStorage` (`jessie.draft.<pipeline id>`, `jessie.draft.new` for an unsaved one), written 300 ms after a change and removed when the draft matches the saved version again. A pipeline with a draft opens on the draft (and its base version), so unsaved work is never hidden; otherwise `?version=N`, else the latest. The version picker (step 4) refines this.
+- **Drafts:** one per pipeline in `localStorage` (`jessie.draft.<pipeline id>`, `jessie.draft.new` for an unsaved one), written 300 ms after a change and removed when the draft matches the saved version again. A pipeline with a draft opens on the draft (and its base version), so unsaved work is never hidden; otherwise `?version=N`, else the latest.
 - **React Flow 12.12**, not 13: 13 was a two-week-old major release when this was built.
-- The pipeline's name is editable only while it is new: saving under another name would start another pipeline. Save, validation and the inspector are step 4; until then the toolbar says "Saving comes in the next update".
+- The pipeline's name is editable only while it is new: saving under another name would start another pipeline.
+
+**As built (step 4, the builder's second part).**
+- **Live validation:** the canvas is sent to `POST /api/validate` 500 ms after the last edit (TanStack Query, keyed by the canvas, so an undo back to a checked canvas answers at once). The previous verdict stays on screen while the next one is checked, so problems don't flicker. A `422 invalid_pipeline` is a verdict, not an error; anything else shows "Couldn't check".
+- **Problems in plain words** (`web/lib/builder/problems.ts`, §5.2): each `details` entry becomes a message plus the steps and edge it names. A step with problems gets a red border and a count, a bad wire turns red, and the problems drawer under the canvas lists them all; clicking one selects the step and zooms to it.
+- **Inspector** (right panel): the selected step's version, problems, inputs and outputs in words, and "No settings for this step yet" until parameter forms (P1). With nothing selected: a summary and the run inputs, the ports that get a dataset at launch.
+- **Save** is "Save as new version" once a pipeline exists: versions are immutable, so a save adds vN+1 and the builder reopens on it. Save is never disabled silently: the reason sits next to it ("Fix the 2 problems first", "No changes since v3", "That name is taken" with a link to that pipeline). A new pipeline can't reuse an existing name, because the API would add a version to that pipeline instead. After saving, the page waits for the pipeline's version list to refresh before opening vN+1; without it, the page fell back to the old version and kept the edits as a draft (caught in the browser check).
+- **Version picker:** a select in the toolbar. With unsaved edits it asks first ("Discard your draft?", focus on Keep editing), because a draft belongs to one base version.
+- Because Next keeps a page mounted after you leave it (step 2), saving a new pipeline resets the "New pipeline" builder, or it would reopen on what was just saved.
+- Auto-placement rows are 220 px apart: a step card with a run-input slot is about 170 px tall, and at 170 px rows the cards touched.
 
 **Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.

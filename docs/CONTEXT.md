@@ -49,6 +49,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 
 - **Builder, part 1, as built** (2026-11-29, UX §8 step 3): edits are typed canvas operations and undo is by snapshot, as David decided for the AI assistant (docs/AI_ASSISTANT.md). Checked in Chromium against a running API: adding steps by button and by drag-and-drop, wiring with incompatible ports faded, undo and redo, a drag undone in one step, a draft surviving a reload, deleting with the keyboard, and opening a saved version; light and dark. The first input-slot design (a label outside the card) was clipped at the screen edge, so it moved inside the card.
 
+- **Builder, part 2, as built** (2026-11-29, UX §8 step 4): live validation through `POST /api/validate` with problems on steps, wires and a drawer, the inspector, save as a new version and the version picker. Checked in Chromium against a running API: an empty canvas, a valid pipeline, a taken name, saving v1 and v2, New pipeline empty again after a save, the discard dialog, and a draft whose step version left the library. The browser check caught a bug unit tests had missed: saving v2 reopened v1 with the edits as a draft, because the page navigated before the version list refreshed.
+
 ## Progress log
 
 Dates are when the work reached `main`.
@@ -61,6 +63,7 @@ Dates are when the work reached `main`.
 - 2026-11-22 to 2026-11-24: P0c PR 3, the queue, agent endpoints and reaper (#19). PR 4, the UI endpoints, was split into four smaller PRs at David's request (one large PR was too much to review): part 1, the development token and validate (#20); part 2, saving pipelines and registering datasets (#21); part 3, launch (#22); part 4, run status and cancel (#23).
 - 2026-11-26: P0c PR 5, `agent serve`, in three parts: the blob cache and writing a lease to disk (#24), the HTTP client (#25), and the serve loop with heartbeats and results (#26). DESIGN.md §8.4, the trust and threat model, from the architecture review (#27).
 - 2026-11-28: review quick fixes: a 64 MiB limit on result bodies (#30) and an advisory lock around node library sync (#31). P0c PR 6, the end-to-end test in CI (`scripts/e2e.sh`); P0c is done.
+- 2026-11-28 to 2026-11-29: the web UI design (#32) and the AI assistant design (#35); `web/` skeleton (#36, #37); builder part 1 (#38) and part 2.
 
 ## Honest market assessment (2026-09-27)
 

@@ -11,7 +11,7 @@
 import type { Canvas, Layout, Position } from "@/lib/api/types";
 
 export const COLUMN_WIDTH = 300;
-export const ROW_HEIGHT = 170;
+export const ROW_HEIGHT = 220;
 export const ORIGIN: Position = { x: 40, y: 40 };
 
 /** Each node's column: 0 for steps nothing feeds, else one more than its feeders'. */

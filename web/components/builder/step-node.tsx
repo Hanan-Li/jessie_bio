@@ -8,6 +8,7 @@ import { portColour, typeInWords } from "@/lib/builder/words";
 import { cn } from "@/lib/utils";
 
 import { useBuilder, useSpecs } from "./builder-context";
+import { useProblems } from "./problems-context";
 
 /** What React Flow hands each step card. */
 export type StepData = {
@@ -27,15 +28,25 @@ export type StepNode = Node<StepData, "step">;
  */
 export function StepCard({ id, data, selected }: NodeProps<StepNode>) {
   const { definition } = data;
+  const problems = useProblems().byNode.get(id) ?? [];
   return (
     <div
       className={cn(
         "w-56 rounded-lg border bg-card text-card-foreground shadow-sm",
+        problems.length > 0 && "border-destructive",
         selected && "ring-2 ring-ring",
       )}
+      title={problems.map((p) => p.message).join("\n") || undefined}
     >
       <div className="border-b px-3 py-2">
-        <div className="text-sm font-medium">{data.spec}</div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">{data.spec}</span>
+          {problems.length > 0 && (
+            <span className="text-xs font-medium text-destructive">
+              {problems.length === 1 ? "1 problem" : `${problems.length} problems`}
+            </span>
+          )}
+        </div>
         <div className="text-xs text-muted-foreground">
           {id} · v{data.version}
         </div>
