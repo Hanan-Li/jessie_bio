@@ -47,6 +47,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 
 - **Web skeleton, as built** (2026-11-29, UX §8 step 2): `create-next-app` now produces Next 16 with Cache Components and partial prefetching on, and an `AGENTS.md` warning that it differs from older Next; kept as generated. shadcn/ui's registry (ui.shadcn.com) was blocked by the cloud session's network policy, so its components were first written by hand; David then allowed the host and asked for them to come from the CLI (2026-11-29). Checked in Chromium (Playwright) against a running API: redirect to sign-in, a refused token, sign-in, the pipelines list, a reload keeping the session, sign-out, and a stale token sending the user back with the reason, in light and dark mode.
 
+- **Builder, part 1, as built** (2026-11-29, UX §8 step 3): edits are typed canvas operations and undo is by snapshot, as David decided for the AI assistant (docs/AI_ASSISTANT.md). Checked in Chromium against a running API: adding steps by button and by drag-and-drop, wiring with incompatible ports faded, undo and redo, a drag undone in one step, a draft surviving a reload, deleting with the keyboard, and opening a saved version; light and dark. The first input-slot design (a label outside the card) was clipped at the screen edge, so it moved inside the card.
+
 ## Progress log
 
 Dates are when the work reached `main`.

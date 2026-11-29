@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -54,8 +56,7 @@ export function PipelineList() {
       <div className="rounded-md border border-dashed p-6 text-sm">
         <p className="font-medium">No pipelines yet.</p>
         <p className="mt-1 text-muted-foreground">
-          The builder comes next. Until then, a pipeline saved with POST /api/pipelines (see the
-          README) shows up here.
+          Start one with New pipeline: drag steps onto the canvas and connect them.
         </p>
       </div>
     );
@@ -74,7 +75,11 @@ export function PipelineList() {
         <TableBody>
           {data.pipelines.map((pipeline) => (
             <TableRow key={pipeline.id}>
-              <TableCell className="font-medium">{pipeline.name}</TableCell>
+              <TableCell className="font-medium">
+                <Link href={`/pipelines/${pipeline.id}`} className="hover:underline">
+                  {pipeline.name}
+                </Link>
+              </TableCell>
               <TableCell className="text-muted-foreground">v{pipeline.latest_version}</TableCell>
               <TableCell className="text-muted-foreground">
                 <time dateTime={pipeline.updated_at} title={dateTime(pipeline.updated_at)}>
