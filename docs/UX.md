@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — Initial UX
 
-**Status:** Draft v1, being built (§8 steps 1-4 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
+**Status:** Draft v1, being built (§8 steps 1-5 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
 
 The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
 
@@ -144,10 +144,10 @@ The UI needs these before or alongside each screen (they are the "frontend API d
 | Compatible ports | In the same response, each output port lists the inputs it can connect to, computed by the compiler's `can_connect`, so the browser never re-implements type rules | Builder |
 | Pipelines | `GET /api/pipelines` (name, latest version, updated); `GET /api/pipelines/{id}` (its versions); `GET /api/pipeline-versions/{id}` (canvas, layout, run inputs with types) | Builder, launch |
 | Layout | `layout` saved with a version, outside the canvas (D1, decided) | Builder, run page |
-| Datasets | `GET /api/datasets`, `GET /api/datasets/{id}` (samples, files, agent, runs that used it) | Datasets, launch |
+| Datasets | `GET /api/datasets` (counts, size, agent and environment), `GET /api/datasets/{id}` (samples, files, agent, runs that used it) (built, step 5) | Datasets, launch |
 | Runs | `GET /api/runs?state=` with pipeline name and version, dataset names, step counts | Runs list |
 | Run page | `RunView` gains, per job, the canvas nodes it runs and `created_at`/`finished_at`; and the pipeline name and version number | Run page |
-| Compute | `GET /api/compute-envs` with agents, `last_seen_at` and current lease | Compute, launch |
+| Compute | `GET /api/compute-envs` with agents, `last_seen_at`, current leases and a `status` (`online` / `offline` / `never_connected`, §5.1) the server decides with the database's clock (built, step 5) | Compute, launch |
 | Browser access | Same-origin: the Next.js dev server proxies `/api/*` to the API (rewrites), so no CORS layer is needed; in production one proxy serves both | All |
 
 Then OpenAPI (utoipa) and a generated TypeScript client, as §9 planned, so the frontend's types come from the Rust structs.
@@ -167,7 +167,7 @@ Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 2. *(Done.)* `web/` skeleton: Next.js, shadcn/ui, TanStack Query, the `/api` proxy, sign-in, sidebar, pipelines list (home until the runs list exists).
 3. *(Done.)* Builder, part 1: palette, canvas with typed ports and compatible-port highlighting, input slots, browser drafts (D2), layout.
 4. *(Done.)* Builder, part 2: live validation with errors on steps and edges, the problems drawer, save as a new version, the version picker.
-5. API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` with agents.
+5. *(Done.)* API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` with agents.
 6. Launch dialog, ending on a confirmation with the run id until the run page exists.
 7. API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
 8. Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.

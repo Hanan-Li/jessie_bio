@@ -33,6 +33,7 @@ macro_rules! rfc3339 {
 pub mod agent_api;
 pub mod agents;
 pub mod blobs;
+pub mod compute;
 pub mod datasets;
 pub mod error;
 pub mod node_library;
@@ -87,6 +88,7 @@ pub fn app(state: AppState) -> Router {
         .merge(node_specs::routes())
         .merge(pipelines::routes())
         .merge(datasets::routes())
+        .merge(compute::routes())
         .merge(runs::routes())
         .with_state(state)
 }
