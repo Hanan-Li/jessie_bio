@@ -345,7 +345,7 @@ Neither credential works on the other's endpoints. Agent calls are also scoped p
 | Endpoint | Caller | Purpose |
 |---|---|---|
 | `POST /api/validate { canvas }` | UI | Validate without storing: autosave and live error highlighting |
-| `POST /api/pipelines { name, canvas }` | UI | Validate and store an **immutable** pipeline version |
+| `POST /api/pipelines { name, canvas, layout? }` | UI | Validate and store an **immutable** pipeline version; `layout` (node positions, UX.md §7 D1) is stored beside the canvas, never inside it |
 | `POST /api/datasets` | UI | Register samples and their files (below) |
 | `POST /api/runs { pipeline_version_id, compute_env, inputs }` | UI | Launch a run; `inputs` maps each run input (`fastqc_1__reads`) to a dataset |
 | `GET /api/runs/{id}` | UI | Run state, jobs, task summaries, outputs with digests |
@@ -355,7 +355,7 @@ Neither credential works on the other's endpoints. Agent calls are also scoped p
 | `POST /api/agent/jobs/{id}/heartbeat` | Agent | Renew the lease; the reply may say "cancel" |
 | `POST /api/agent/jobs/{id}/result` | Agent | Report the `JobResult` |
 
-The UI will also need read endpoints the walking skeleton doesn't: the node palette (`GET /api/node-specs`), lists of pipelines, datasets and runs, reopening a saved pipeline, run logs, result downloads. They belong to the frontend API design that follows P0c, together with an OpenAPI description and a generated TypeScript client (utoipa, §9); request and response types will already be Rust structs.
+The UI also needs read endpoints the walking skeleton doesn't. They are listed in `docs/UX.md` §6 and built in the order of its §8. Built so far (step 1, for the builder): the node palette (`GET /api/node-specs`, where each output port lists the inputs it can connect to, computed with `can_connect`), the pipelines list (`GET /api/pipelines`), a pipeline with its versions (`GET /api/pipelines/{id}`), and one version with its canvas, layout and typed run inputs (`GET /api/pipeline-versions/{id}`). Still to come: datasets, compute environments, the runs list, run logs and result downloads. They come together with an OpenAPI description and a generated TypeScript client (utoipa, §9); request and response types will already be Rust structs.
 
 **Errors** use one JSON shape everywhere: `{ "error": { "code", "message", "details" } }`. Validation failures are `422` with every `ValidationError` in `details`, typed so the frontend can mark each broken node (`ValidationError` gains `Serialize`).
 

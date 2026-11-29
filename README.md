@@ -188,7 +188,11 @@ curl -s -X POST localhost:8470/api/runs/$RUN/cancel -H "$H"  # cancel it
 | Endpoint | |
 |---|---|
 | `POST /api/validate` | Check a canvas without storing it; 422 lists every problem, typed by `code` |
-| `POST /api/pipelines` | Validate and store a canvas as the next version of a named pipeline |
+| `POST /api/pipelines` | Validate and store a canvas (plus an optional `layout` of node positions) as the next version of a named pipeline |
+| `GET /api/node-specs` | The palette: every published spec with typed ports; each output lists the inputs it can connect to |
+| `GET /api/pipelines` | Pipelines, most recently saved first, with their latest version |
+| `GET /api/pipelines/{id}` | One pipeline and its versions, newest first |
+| `GET /api/pipeline-versions/{id}` | One version: canvas, layout, and the run inputs a launch must supply |
 | `POST /api/datasets` | Register samples and their files (paths on one agent's disk, with digests) |
 | `POST /api/runs` | Launch a pipeline version on a compute environment; 422 lists every problem |
 | `GET /api/runs/{id}` | The run: state, jobs, their tasks and output files |

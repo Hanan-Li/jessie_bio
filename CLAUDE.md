@@ -3,7 +3,7 @@
 A no-code, scientist-focused bioinformatics platform: a visual pipeline builder whose canvas compiles to Nextflow DSL2, a data platform with provenance, and hybrid cloud/on-prem execution through runner agents.
 
 - `docs/DESIGN.md`: the design. Read it before making architectural changes, and update it when a design decision changes. Known gaps are listed in §12.
-- `docs/UX.md`: the initial web UI design (screens, state vocabulary, the API it needs). Implementation follows P0c.
+- `docs/UX.md`: the initial web UI design (screens, state vocabulary, the API it needs) and the frontend architecture (§10). Built in the order of its §8.
 - `docs/CONTEXT.md`: why decisions were made, the progress log, and the development environment.
 - `README.md`: how to build, check and run things.
 

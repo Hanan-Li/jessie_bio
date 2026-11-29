@@ -113,6 +113,16 @@ impl SpecRegistry {
         self.specs.get(&(id.to_string(), version.to_string()))
     }
 
+    /// Every spec, ordered by id and then version (the map's key order).
+    ///
+    /// `impl Iterator<...>` says "some iterator over `&NodeSpec`" without
+    /// naming its type (here `btree_map::Values<...>`), so callers can't
+    /// depend on how the registry stores specs. The references borrow from
+    /// `self`, so they can't outlive the registry.
+    pub fn specs(&self) -> impl Iterator<Item = &NodeSpec> {
+        self.specs.values()
+    }
+
     pub fn module_source(&self, id: &str, version: &str) -> Option<&str> {
         self.module_sources
             .get(&(id.to_string(), version.to_string()))

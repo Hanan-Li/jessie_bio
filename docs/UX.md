@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — Initial UX
 
-**Status:** Draft v1, design only · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
+**Status:** Draft v1, being built (§8 step 1 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
 
 The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
 
@@ -140,7 +140,7 @@ The UI needs these before or alongside each screen (they are the "frontend API d
 
 | Need | Endpoint or change | For |
 |---|---|---|
-| Palette | `GET /api/node-specs`: every published spec with ports and types, plus a description and group (new optional spec fields) | Builder |
+| Palette | `GET /api/node-specs`: every published spec with ports and types (built). A description and group per spec (new optional spec fields) come with the palette UI, step 3: adding them to an already-published spec version changes it, which the library sync refuses, so they need a new spec version or a sync rule for display-only fields | Builder |
 | Compatible ports | In the same response, each output port lists the inputs it can connect to, computed by the compiler's `can_connect`, so the browser never re-implements type rules | Builder |
 | Pipelines | `GET /api/pipelines` (name, latest version, updated); `GET /api/pipelines/{id}` (its versions); `GET /api/pipeline-versions/{id}` (canvas, layout, run inputs with types) | Builder, launch |
 | Layout | `layout` saved with a version, outside the canvas (D1, decided) | Builder, run page |
@@ -163,7 +163,7 @@ Then OpenAPI (utoipa) and a generated TypeScript client, as §9 planned, so the 
 
 Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 
-1. API for the builder: `GET /api/node-specs` with compatible inputs per output port, `GET /api/pipelines`, `GET /api/pipelines/{id}`, `GET /api/pipeline-versions/{id}`, and the optional `layout` on save (D1), tested with `#[sqlx::test]`.
+1. *(Done.)* API for the builder: `GET /api/node-specs` with compatible inputs per output port, `GET /api/pipelines`, `GET /api/pipelines/{id}`, `GET /api/pipeline-versions/{id}`, and the optional `layout` on save (D1), tested with `#[sqlx::test]`.
 2. `web/` skeleton: Next.js, shadcn/ui, TanStack Query, the `/api` proxy, sign-in, sidebar, pipelines list (home until the runs list exists).
 3. Builder, part 1: palette, canvas with typed ports and compatible-port highlighting, input slots, browser drafts (D2), layout.
 4. Builder, part 2: live validation with errors on steps and edges, the problems drawer, save as a new version, the version picker.
@@ -180,3 +180,23 @@ Frontend tests: component tests for the state vocabulary and error mapping (pure
 
 - **P1:** samplesheet builder in Datasets (§3.5), parameter forms in the inspector, reports on the run page (§3.7), cache preview in the launch dialog (§5.2), logs, projects and members.
 - Live updates over server-sent events, if polling ever costs too much.
+
+## 10. Frontend architecture
+
+Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. The aim is a thin, well-tested browser layer in which the Rust API stays the single source of truth.
+
+**Shape.** `web/` at the repo root: Next.js (App Router) with TypeScript, used as a client-rendered app. Next never fetches data on its own server, so the Rust API is the only backend; its one server-side job is the `/api/*` proxy (§6), so no CORS layer is needed. Routes: `/sign-in`, `/pipelines`, `/pipelines/new`, `/pipelines/[id]` (the builder, `?version=` picks a version), later `/runs`, `/runs/[id]`, `/datasets`, `/compute`. Components come from shadcn/ui (Radix plus Tailwind, copied into the repo), the canvas is React Flow, and elkjs places steps that have no saved position.
+
+**Layers, bottom up.**
+
+1. **API client** (`web/lib/api/`): one typed `fetch` wrapper that adds the bearer token and turns the `{ error: { code, message, details } }` envelope into an `ApiError`. Hand-written types until step 10 generates them from the Rust structs (utoipa plus openapi-typescript).
+2. **Server data:** TanStack Query, with one query key per resource and polling for runs (`refetchInterval`). Components never call `fetch` directly.
+3. **Builder state:** a small Zustand store holding the draft canvas and layout in exactly the API's shapes. React Flow only displays it. Pure functions translate between canvas plus layout and React Flow's nodes and edges; that is where bugs would hide, so they get the most tests. The draft is written to `localStorage` per pipeline (D2), debounced.
+4. **Rules stay on the server:** compatible-port highlighting reads `connects_to` from `GET /api/node-specs`, and live validation calls `POST /api/validate` (debounced, §4.4). A pure function maps each error in `details` to the step or edge it names. The browser never re-implements type rules.
+5. **Pure domain modules:** the state-to-pill vocabulary (§5.1), plain-words errors (§5.2), auto-layout. No React in them, so they are easy to test.
+
+**Sign-in** as §4.1: the development token in `sessionStorage`. Real accounts (P1) change only the API client and the sign-in page.
+
+**Testing and CI.** Vitest for the pure modules plus a few component tests (Testing Library); a `web` CI job runs `npm ci`, ESLint, `tsc --noEmit`, Vitest and `next build`; one Playwright test joins the e2e job (§8). Node 22 LTS pinned with `.nvmrc`; npm.
+
+**Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.
