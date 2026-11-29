@@ -201,8 +201,8 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 
 **As built (step 2).**
 - Next 16 with Cache Components (its default): pages render a static frame and their Client Components fetch in the browser. Navigating away keeps a route mounted but hidden (React `<Activity>`), so its state survives Back; dialogs and the builder must allow for that.
-- shadcn/ui's CLI couldn't reach its registry from the cloud session that built the skeleton, so `web/components/ui/` holds hand-written components in the same shape (`cva` variants, `cn()`, Radix `Slot`). Later components can come from the CLI where it has network access.
-- System fonts rather than downloaded web fonts: nothing to fetch at build or page load.
+- `web/components/ui/` comes from the shadcn CLI (`npx shadcn@4.22.2 add <name>`, style "radix-nova", base colour neutral, `web/components.json`), then `npm run format`. The skeleton first had hand-written stand-ins because the cloud session's network blocked ui.shadcn.com; David allowed the host and the CLI's versions replaced them. shadcn's dark mode keys off a `.dark` class; here it follows the operating system (`prefers-color-scheme`) instead, so no theme switcher is needed.
+- The Geist font (the "nova" preset's) through `next/font`: downloaded once at build time and served by the app, so browsers never contact Google.
 - Places that aren't built yet (Runs, Datasets, Compute) are in the sidebar with an honest empty state saying what will be there and what to do meanwhile (§1).
 - Prettier formats `web/` (`npm run format`), like `cargo fmt` for Rust.
 

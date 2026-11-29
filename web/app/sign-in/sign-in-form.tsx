@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { ApiError, api } from "@/lib/api/client";
 import { signIn, useSignOutReason } from "@/lib/session";
 
@@ -47,9 +48,7 @@ export function SignInForm() {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      <label htmlFor="token" className="text-sm font-medium">
-        Development token
-      </label>
+      <Label htmlFor="token">Development token</Label>
       <Input
         id="token"
         type="password"

@@ -2,7 +2,14 @@
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { usePipelines } from "@/lib/api/queries";
 import { dateTime, timeAgo } from "@/lib/format";
 
@@ -55,27 +62,29 @@ export function PipelineList() {
   }
 
   return (
-    <Table>
-      <thead>
-        <tr>
-          <TableHead>Name</TableHead>
-          <TableHead>Latest version</TableHead>
-          <TableHead>Saved</TableHead>
-        </tr>
-      </thead>
-      <tbody>
-        {data.pipelines.map((pipeline) => (
-          <TableRow key={pipeline.id}>
-            <TableCell className="font-medium">{pipeline.name}</TableCell>
-            <TableCell className="text-muted-foreground">v{pipeline.latest_version}</TableCell>
-            <TableCell className="text-muted-foreground">
-              <time dateTime={pipeline.updated_at} title={dateTime(pipeline.updated_at)}>
-                {timeAgo(pipeline.updated_at)}
-              </time>
-            </TableCell>
+    <div className="rounded-lg border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Latest version</TableHead>
+            <TableHead>Saved</TableHead>
           </TableRow>
-        ))}
-      </tbody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {data.pipelines.map((pipeline) => (
+            <TableRow key={pipeline.id}>
+              <TableCell className="font-medium">{pipeline.name}</TableCell>
+              <TableCell className="text-muted-foreground">v{pipeline.latest_version}</TableCell>
+              <TableCell className="text-muted-foreground">
+                <time dateTime={pipeline.updated_at} title={dateTime(pipeline.updated_at)}>
+                  {timeAgo(pipeline.updated_at)}
+                </time>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
   );
 }

@@ -23,7 +23,7 @@ A no-code, scientist-focused bioinformatics platform: a visual pipeline builder 
   - `crates/protocol`: formats that cross process boundaries: `job.json`, manifests, digests and the shared hasher, `result.json`, port types, the agent messages, blobs and trees, format versions (serde, csv, sha2). Versioning rules in `docs/DESIGN.md` §4.1: no `deny_unknown_fields` here, `format_version` on top-level documents.
   - `crates/api` (P0c, built per `docs/DESIGN.md` §4.3): the `api` server, axum + sqlx + Postgres, migrations in `crates/api/migrations/`; depends on `compiler` and `protocol`.
 - Node library: `nodes/<id>/<version>/` (spec.json, vendored nf-core module, UPSTREAM.md).
-- Frontend: `web/`, Next.js 16 (App Router, client-rendered) + TypeScript, Tailwind, shadcn/ui-style components, TanStack Query; React Flow and Zustand for the builder. Architecture in `docs/UX.md` §10. Next 16 differs from older Next: read `web/AGENTS.md` and the docs in `web/node_modules/next/dist/docs/` before writing Next code.
+- Frontend: `web/`, Next.js 16 (App Router, client-rendered) + TypeScript, Tailwind, shadcn/ui-style components, TanStack Query; React Flow and Zustand for the builder. Architecture in `docs/UX.md` §10. Add UI components with the shadcn CLI (`npx shadcn@4.22.2 add <name>` in `web/`), not by hand. Next 16 differs from older Next: read `web/AGENTS.md` and the docs in `web/node_modules/next/dist/docs/` before writing Next code.
 - Workflow engine: Nextflow DSL2. Generated code targets strict syntax.
 - Job queue: Postgres `FOR UPDATE SKIP LOCKED`, hand-rolled.
 
