@@ -9,13 +9,22 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { NodeSpecList, PipelineList, PipelineVersionView, PipelineView } from "./types";
+import type {
+  ComputeEnvList,
+  DatasetList,
+  NodeSpecList,
+  PipelineList,
+  PipelineVersionView,
+  PipelineView,
+} from "./types";
 
 export const queryKeys = {
   pipelines: ["pipelines"] as const,
   pipeline: (id: string) => ["pipelines", id] as const,
   pipelineVersion: (id: string) => ["pipeline-versions", id] as const,
   nodeSpecs: ["node-specs"] as const,
+  datasets: ["datasets"] as const,
+  computeEnvs: ["compute-envs"] as const,
 };
 
 export function usePipelines() {
@@ -49,5 +58,24 @@ export function useNodeSpecs() {
     queryKey: queryKeys.nodeSpecs,
     queryFn: () => api<NodeSpecList>("/api/node-specs"),
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useDatasets() {
+  return useQuery({
+    queryKey: queryKeys.datasets,
+    queryFn: () => api<DatasetList>("/api/datasets"),
+  });
+}
+
+/**
+ * Agents come and go, so the list refreshes every 15 s while it is on
+ * screen (the launch dialog's "1 online").
+ */
+export function useComputeEnvs() {
+  return useQuery({
+    queryKey: queryKeys.computeEnvs,
+    queryFn: () => api<ComputeEnvList>("/api/compute-envs"),
+    refetchInterval: 15_000,
   });
 }

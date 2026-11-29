@@ -53,6 +53,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 
 - **API for launch** (2026-11-29, UX §8 step 5): `GET /api/datasets`, `GET /api/datasets/{id}` and `GET /api/compute-envs`. An agent's online status is computed by the server with the database's clock rather than in the browser, so a wrong browser clock can't misreport it; "online" is a poll within 60 s (an idle agent polls at least every 30 s) or a live lease, because a busy agent heartbeats instead of polling.
 
+- **Launch dialog, as built** (2026-11-29, UX §8 step 6): Run in the builder opens a three-step dialog (where, inputs, review). Checked in Chromium against a running API with a real agent poll: the online environment preselected, datasets in other environments greyed with the reason, a single-end dataset for a paired input refused by the server with the reason on its row, then a launch that queued a real run (confirmed through `GET /api/runs/{id}`), and a reopened dialog starting fresh; light and dark.
+
 ## Progress log
 
 Dates are when the work reached `main`.
@@ -65,7 +67,7 @@ Dates are when the work reached `main`.
 - 2026-11-22 to 2026-11-24: P0c PR 3, the queue, agent endpoints and reaper (#19). PR 4, the UI endpoints, was split into four smaller PRs at David's request (one large PR was too much to review): part 1, the development token and validate (#20); part 2, saving pipelines and registering datasets (#21); part 3, launch (#22); part 4, run status and cancel (#23).
 - 2026-11-26: P0c PR 5, `agent serve`, in three parts: the blob cache and writing a lease to disk (#24), the HTTP client (#25), and the serve loop with heartbeats and results (#26). DESIGN.md §8.4, the trust and threat model, from the architecture review (#27).
 - 2026-11-28: review quick fixes: a 64 MiB limit on result bodies (#30) and an advisory lock around node library sync (#31). P0c PR 6, the end-to-end test in CI (`scripts/e2e.sh`); P0c is done.
-- 2026-11-28 to 2026-11-29: the web UI design (#32) and the AI assistant design (#35); `web/` skeleton (#36, #37); builder part 1 (#38) and part 2 (#39); the API for launch.
+- 2026-11-28 to 2026-11-29: the web UI design (#32) and the AI assistant design (#35); `web/` skeleton (#36, #37); builder part 1 (#38) and part 2 (#39); the API for launch (#40) and the launch dialog.
 
 ## Honest market assessment (2026-09-27)
 

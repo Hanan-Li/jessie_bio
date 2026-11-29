@@ -239,7 +239,7 @@ npm run dev               # http://localhost:3000, reloads as you edit
 ```
 
 Sign in with the API's `JESSIE_DEV_TOKEN`. It is kept for the browser tab
-only. Built so far: sign-in, the sidebar, the pipelines list and the builder (canvas, live validation, saving versions); the build
+only. Built so far: sign-in, the sidebar, the pipelines list, the builder (canvas, live validation, saving versions) and launching a run; the build
 order is in `docs/UX.md` §8.
 
 ## End-to-end test
