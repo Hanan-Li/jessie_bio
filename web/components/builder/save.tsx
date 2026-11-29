@@ -127,7 +127,13 @@ export function SaveButton({
       ) : (
         blocker && <span className="text-xs text-muted-foreground">{blocker}</span>
       )}
-      <Button size="sm" onClick={() => save.mutate()} disabled={blocker !== null || save.isPending}>
+      <Button
+        size="sm"
+        // With nothing to save, Run is the main action and Save steps back.
+        variant={!isNew && !changed ? "outline" : "default"}
+        onClick={() => save.mutate()}
+        disabled={blocker !== null || save.isPending}
+      >
         {save.isPending ? "Saving…" : isNew ? "Save" : "Save as new version"}
       </Button>
     </div>

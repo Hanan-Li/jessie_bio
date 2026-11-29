@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — Initial UX
 
-**Status:** Draft v1, being built (§8 steps 1-5 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
+**Status:** Draft v1, being built (§8 steps 1-6 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
 
 The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
 
@@ -168,7 +168,7 @@ Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 3. *(Done.)* Builder, part 1: palette, canvas with typed ports and compatible-port highlighting, input slots, browser drafts (D2), layout.
 4. *(Done.)* Builder, part 2: live validation with errors on steps and edges, the problems drawer, save as a new version, the version picker.
 5. *(Done.)* API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` with agents.
-6. Launch dialog, ending on a confirmation with the run id until the run page exists.
+6. *(Done.)* Launch dialog, ending on a confirmation with the run id until the run page exists.
 7. API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
 8. Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.
 9. Datasets and compute pages.
@@ -223,5 +223,13 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - **Version picker:** a select in the toolbar. With unsaved edits it asks first ("Discard your draft?", focus on Keep editing), because a draft belongs to one base version.
 - Because Next keeps a page mounted after you leave it (step 2), saving a new pipeline resets the "New pipeline" builder, or it would reopen on what was just saved.
 - Auto-placement rows are 220 px apart: a step card with a run-input slot is about 170 px tall, and at 170 px rows the cards touched.
+
+**As built (step 6, the launch dialog).**
+- **Run** sits next to Save in the builder and runs the version on screen. It only shows when there are no unsaved changes, because a run uses a saved, immutable version: with edits, Save comes first. With nothing to save, Save steps back to an outline button so Run is the main action.
+- The dialog keeps its steps inside the dialog's content, which unmounts on close, so every opening starts fresh at "Where". It preselects an environment with an online agent. Changing the environment unpicks datasets that aren't usable there.
+- Dataset pickers list every dataset: usable ones first with "2 samples, 4 files, 2.7 MB", the rest greyed with where they are ("On dev in cluster, not in this environment").
+- The browser doesn't know how many files each sample has, so a paired input given single-end files is caught by the server's launch check; its `wrong_file_count` detail is shown in words on the input's row ("Sample pilot has 1 file, but this input takes 2 files per sample"). The rules for which detail goes on which row are a pure function, `web/lib/launch/launch.ts`.
+- The compute list refreshes every 15 s while the dialog is open, so "1 online" stays true.
+- It ends on "Run launched" with the run id, until the run page exists (step 8).
 
 **Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.

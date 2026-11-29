@@ -90,3 +90,70 @@ export type PipelineVersionView = {
   layout: Layout | null;
   run_inputs: (Port & { node: string; port: string })[];
 };
+
+// ---------------------------------------------------------------------------
+// Launch (crates/api/src/datasets.rs, compute.rs, runs.rs)
+
+/** Where a dataset's files are: an agent's disk, in one environment. */
+export type DatasetLocation = {
+  agent_id: string;
+  agent_name: string;
+  compute_env: string;
+};
+
+/** `GET /api/datasets`: a row of the list. */
+export type DatasetSummary = {
+  id: string;
+  name: string;
+  location: DatasetLocation;
+  samples: number;
+  files: number;
+  /** Bytes. */
+  total_size: number;
+  created_at: string;
+};
+
+export type DatasetList = { datasets: DatasetSummary[] };
+
+/** `online`: polled in the last minute or running a job (decided by the server). */
+export type AgentStatus = "online" | "offline" | "never_connected";
+
+export type AgentView = {
+  id: string;
+  name: string;
+  agent_version: string | null;
+  last_seen_at: string | null;
+  status: AgentStatus;
+  current_jobs: { job_id: string; run_id: string }[];
+};
+
+/** `GET /api/compute-envs`: an environment and its agents. */
+export type ComputeEnvView = {
+  id: string;
+  nextflow_version: string;
+  time_limit_secs: number | null;
+  created_at: string;
+  agents: AgentView[];
+};
+
+export type ComputeEnvList = { compute_envs: ComputeEnvView[] };
+
+/** `POST /api/runs`. `inputs`: run input name → dataset id. */
+export type LaunchRequest = {
+  pipeline_version_id: string;
+  compute_env: string;
+  inputs: Record<string, string>;
+};
+
+export type Launched = { run_id: string };
+
+/**
+ * One entry of a `422 invalid_launch`'s `details`: a `code`, the fields
+ * that code carries (most name an `input`), and a `message`.
+ */
+export type LaunchProblemDetail = {
+  code: string;
+  message: string;
+  input?: string;
+  [field: string]: unknown;
+};

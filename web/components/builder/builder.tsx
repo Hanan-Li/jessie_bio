@@ -3,10 +3,11 @@
 import { ReactFlowProvider } from "@xyflow/react";
 import { ArrowLeft, Redo2, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LaunchDialog } from "@/components/launch/launch-dialog";
 import type { NodeSpec, PipelineView } from "@/lib/api/types";
 import { discardDraft, sameContent, saveDraft } from "@/lib/builder/drafts";
 import type { Draft } from "@/lib/builder/store";
@@ -159,7 +160,7 @@ function Toolbar({
         >
           <Redo2 />
         </Button>
-        <div className="ml-3">
+        <div className="ml-3 flex items-center gap-2">
           <SaveButton
             pipelineId={pipelineId}
             baseVersion={base?.version}
@@ -168,9 +169,35 @@ function Toolbar({
             checkFailed={check.failed}
             verdict={check.verdict}
           />
+          {base && !changed && <RunButton versionId={base.id} check={check} />}
         </div>
       </div>
     </header>
+  );
+}
+
+/**
+ * Run the saved version this builder shows (docs/UX.md §4.5). Only shown
+ * when there are no unsaved changes: a run uses a saved, immutable
+ * version, so with edits, Save comes first.
+ */
+function RunButton({ versionId, check }: { versionId: string; check: Check }) {
+  const [open, setOpen] = useState(false);
+  // A saved version was valid when saved; it stops being runnable only if
+  // a step's version later leaves the library, which the check reports.
+  const runnable = check.verdict?.valid === true && !check.failed;
+  return (
+    <>
+      <Button
+        size="sm"
+        onClick={() => setOpen(true)}
+        disabled={!runnable}
+        title={runnable ? undefined : "Fix the problems first"}
+      >
+        Run
+      </Button>
+      <LaunchDialog versionId={versionId} open={open} onOpenChange={setOpen} />
+    </>
   );
 }
 
