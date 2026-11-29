@@ -1,0 +1,219 @@
+//! The builder's palette (docs/UX.md §4.4, §6):
+//!
+//! ```text
+//! GET /api/node-specs → 200 { specs: [ { id, version, class, inputs, outputs } ] }
+//! ```
+//!
+//! Every published spec with its typed ports. Each output port also lists
+//! the input ports, across all specs, it can connect to, worked out here
+//! with the compiler's own `can_connect`. The browser highlights exactly
+//! those while a wire is dragged, so the type rules live in one place
+//! (Rust) and the UI can't drift from what validation accepts.
+//!
+//! The answer is computed from the in-memory registry on every request.
+//! The library is small and only changes at startup, so there is nothing
+//! to cache yet.
+
+use axum::extract::State;
+use axum::routing::get;
+use axum::{Json, Router};
+use compiler::spec::{NodeSpec, PortSpec, SpecRegistry};
+use compiler::types::can_connect;
+use protocol::types::{Cardinality, SemanticType};
+use serde::Serialize;
+
+use crate::AppState;
+use crate::error::ApiError;
+use crate::users::User;
+
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/api/node-specs", get(list_specs))
+}
+
+#[derive(Debug, Serialize)]
+struct SpecList {
+    specs: Vec<SpecView>,
+}
+
+/// A spec as the palette needs it. The module file and process name stay
+/// out: they are for codegen, not for people.
+#[derive(Debug, Serialize)]
+struct SpecView {
+    id: String,
+    version: String,
+    /// `batch` or `analysis`. Analysis steps can be drawn and saved, but
+    /// not launched yet (no agent runs them), so the UI can say so early.
+    class: &'static str,
+    inputs: Vec<PortView>,
+    outputs: Vec<OutputView>,
+}
+
+#[derive(Debug, Serialize)]
+struct PortView {
+    name: String,
+    #[serde(rename = "type")]
+    ty: SemanticType,
+    cardinality: Cardinality,
+}
+
+#[derive(Debug, Serialize)]
+struct OutputView {
+    /// `#[serde(flatten)]` writes the port's fields next to `connects_to`
+    /// instead of nesting them under a `port` key, so an output looks like
+    /// an input with one extra field.
+    #[serde(flatten)]
+    port: PortView,
+    connects_to: Vec<PortRef>,
+}
+
+/// One input port of one spec version.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct PortRef {
+    spec: String,
+    version: String,
+    port: String,
+}
+
+async fn list_specs(
+    State(state): State<AppState>,
+    _user: User,
+) -> Result<Json<SpecList>, ApiError> {
+    Ok(Json(palette(&state.registry)))
+}
+
+/// Separate from the handler so tests can run it on a made-up registry.
+fn palette(registry: &SpecRegistry) -> SpecList {
+    // Every input port in the library, gathered once, so each output is
+    // checked against the same list.
+    let inputs: Vec<(&NodeSpec, &PortSpec)> = registry
+        .specs()
+        .flat_map(|spec| spec.inputs.iter().map(move |port| (spec, port)))
+        .collect();
+
+    let specs = registry
+        .specs()
+        .map(|spec| SpecView {
+            id: spec.id.clone(),
+            version: spec.version.clone(),
+            class: if spec.is_analysis() {
+                "analysis"
+            } else {
+                "batch"
+            },
+            inputs: spec.inputs.iter().map(port_view).collect(),
+            outputs: spec
+                .outputs
+                .iter()
+                .map(|output| OutputView {
+                    port: port_view(output),
+                    connects_to: inputs
+                        .iter()
+                        .filter(|(_, input)| can_connect(&output.ty, &input.ty))
+                        .map(|(spec, input)| PortRef {
+                            spec: spec.id.clone(),
+                            version: spec.version.clone(),
+                            port: input.name.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+        .collect();
+    SpecList { specs }
+}
+
+fn port_view(port: &PortSpec) -> PortView {
+    PortView {
+        name: port.name.clone(),
+        ty: port.ty.clone(),
+        cardinality: port.cardinality,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::json;
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::testing::*;
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn lists_the_library_with_compatible_inputs(pool: PgPool) {
+        let state = ui_state(&pool).await;
+        let reply = call(&state, "GET", "/api/node-specs", Some(DEV_TOKEN), None).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        let specs = &reply.json()["specs"];
+
+        // Ordered by id, then version.
+        assert_eq!(specs[0]["id"], "fastqc");
+        assert_eq!(specs[1]["id"], "multiqc");
+        let fastqc = &specs[0];
+        assert_eq!(fastqc["class"], "batch");
+        assert_eq!(
+            fastqc["inputs"][0],
+            json!({
+                "name": "reads",
+                "type": { "format": "fastq", "paired": true },
+                "cardinality": "per_sample"
+            })
+        );
+        // FastQC's zip (a QC report) feeds MultiQC; its HTML report feeds
+        // nothing in the library; and nothing in the library makes FASTQ.
+        let zip = &fastqc["outputs"][1];
+        assert_eq!(zip["name"], "zip");
+        assert_eq!(zip["type"], json!({ "format": "qc_report" }));
+        assert_eq!(
+            zip["connects_to"],
+            json!([{ "spec": "multiqc", "version": "0.1.0", "port": "multiqc_files" }])
+        );
+        assert_eq!(fastqc["outputs"][0]["connects_to"], json!([]));
+        assert!(
+            fastqc.get("execution").is_none(),
+            "codegen details stay out"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn needs_the_development_token(pool: PgPool) {
+        let state = ui_state(&pool).await;
+        let reply = call(&state, "GET", "/api/node-specs", None, None).await;
+        assert_eq!(reply.status, StatusCode::UNAUTHORIZED);
+    }
+
+    /// The qualifier rules come from `can_connect`: sorted BAM feeds an
+    /// input that doesn't care about order, but unsorted BAM can't feed one
+    /// that needs it sorted.
+    #[test]
+    fn compatibility_follows_the_compilers_rules() {
+        let spec = |id: &str, input: serde_json::Value, output: serde_json::Value| {
+            serde_json::from_value::<NodeSpec>(json!({
+                "id": id,
+                "version": "1.0.0",
+                "execution": { "class": "analysis", "container": "x" },
+                "inputs": [{ "name": "in", "type": input, "cardinality": "per_sample" }],
+                "outputs": [{ "name": "out", "type": output, "cardinality": "per_sample" }]
+            }))
+            .unwrap()
+        };
+        let any_bam = json!({ "format": "bam", "sorted": false, "indexed": false });
+        let sorted_bam = json!({ "format": "bam", "sorted": true, "indexed": false });
+        let registry = SpecRegistry::new(vec![
+            spec("needs_any", any_bam.clone(), any_bam.clone()),
+            spec("needs_sorted", sorted_bam.clone(), sorted_bam),
+        ]);
+
+        let list = palette(&registry);
+        let targets = |index: usize| -> Vec<&str> {
+            list.specs[index].outputs[0]
+                .connects_to
+                .iter()
+                .map(|port| port.spec.as_str())
+                .collect()
+        };
+        assert_eq!(list.specs[0].class, "analysis");
+        assert_eq!(targets(0), ["needs_any"], "unsorted BAM");
+        assert_eq!(targets(1), ["needs_any", "needs_sorted"], "sorted BAM");
+    }
+}

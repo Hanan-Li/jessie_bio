@@ -10,6 +10,25 @@
 //!   pipelines (`pipelines`) and registering datasets (`datasets`).
 //!   Part 3: launching runs (`runs`). Part 4: run status and cancel
 //!   (`runs`).
+//! - UX build order step 1 (docs/UX.md §8), the API for the builder: the
+//!   palette (`node_specs`), reading pipelines and their versions back,
+//!   and saving a layout with a version (`pipelines`).
+
+/// The database formats timestamps, so every one in the API looks the same
+/// (RFC 3339, UTC, milliseconds), without a date-time library here.
+///
+/// It sits above the `mod` lines on purpose: a `macro_rules!` macro is
+/// visible only in code that comes after it in the source, and that
+/// includes the modules declared below.
+macro_rules! rfc3339 {
+    ($column:literal) => {
+        concat!(
+            "to_char(",
+            $column,
+            " AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')"
+        )
+    };
+}
 
 pub mod agent_api;
 pub mod agents;
@@ -17,6 +36,7 @@ pub mod blobs;
 pub mod datasets;
 pub mod error;
 pub mod node_library;
+pub mod node_specs;
 pub mod pipelines;
 pub mod queue;
 pub mod runs;
@@ -64,6 +84,7 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .merge(agent_api::routes())
+        .merge(node_specs::routes())
         .merge(pipelines::routes())
         .merge(datasets::routes())
         .merge(runs::routes())

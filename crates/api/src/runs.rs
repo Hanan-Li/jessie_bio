@@ -24,7 +24,7 @@ use compiler::canvas::Canvas;
 use compiler::execution_plan::{ExecutionPlan, JobId, JobKind as PlanJobKind};
 use protocol::blob::BlobRef;
 use protocol::digest::{Digest, HashAlgorithm};
-use protocol::job::{InputSource, JobInput};
+use protocol::job::JobInput;
 use protocol::lease::{InputFile, ResolvedInput};
 use protocol::result::{JobResult, TaskStatus};
 use protocol::types::{Cardinality, SemanticType};
@@ -196,14 +196,9 @@ async fn launch(
     let interfaces: Vec<_> = (0..plan.jobs().len())
         .map(|index| plan.interface(JobId(index)))
         .collect();
-    let run_inputs: BTreeMap<&str, &JobInput> = interfaces
-        .iter()
-        .flat_map(|interface| &interface.inputs)
-        .filter(|input| matches!(input.source, InputSource::Run { .. }))
-        .map(|input| (input.name.as_str(), input))
-        .collect();
+    let run_inputs = pipelines::run_inputs(&plan);
     for input in run_inputs.keys() {
-        if !request.inputs.contains_key(*input) {
+        if !request.inputs.contains_key(input) {
             problems.push(LaunchProblem::MissingInput {
                 input: input.to_string(),
             });
@@ -449,18 +444,6 @@ struct OutputView {
     size: i64,
     /// The agent whose disk holds the file.
     agent_id: Uuid,
-}
-
-/// The database formats timestamps, so every one in the API looks the same
-/// (RFC 3339, UTC, milliseconds), without a date-time library here.
-macro_rules! rfc3339 {
-    ($column:literal) => {
-        concat!(
-            "to_char(",
-            $column,
-            " AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')"
-        )
-    };
 }
 
 async fn status(
