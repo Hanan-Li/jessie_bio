@@ -3,17 +3,15 @@
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import type { NodeSpec, PipelineVersionView } from "@/lib/api/types";
+import type { NodeSpec, PipelineVersionView, PipelineView } from "@/lib/api/types";
 import { indexSpecs } from "@/lib/builder/connect";
 import { loadDraft } from "@/lib/builder/drafts";
 import { placeMissing } from "@/lib/builder/layout";
-import { emptyCanvas } from "@/lib/builder/operations";
+import { NEW_PIPELINE_NAME, emptyCanvas } from "@/lib/builder/operations";
 import type { Draft } from "@/lib/builder/store";
 
 import { Builder } from "./builder";
 import { BuilderProvider } from "./builder-context";
-
-export const NEW_PIPELINE_NAME = "Untitled pipeline";
 
 /**
  * Starts the builder on the browser's draft for this pipeline if there is
@@ -22,10 +20,12 @@ export const NEW_PIPELINE_NAME = "Untitled pipeline";
  */
 export function OpenBuilder({
   pipelineId,
+  pipeline,
   version,
   specs,
 }: {
   pipelineId: string | null;
+  pipeline: PipelineView | null;
   version: PipelineVersionView | null;
   specs: NodeSpec[];
 }) {
@@ -58,7 +58,7 @@ export function OpenBuilder({
     <BuilderProvider key={generation} initial={initial} specs={index}>
       <Builder
         pipelineId={pipelineId}
-        base={version && { id: version.id, version: version.version, draft: baseline }}
+        base={version && pipeline && { id: version.id, version: version.version, pipeline }}
         baseline={baseline}
         specs={specs}
         onDiscard={() => setGeneration((n) => n + 1)}

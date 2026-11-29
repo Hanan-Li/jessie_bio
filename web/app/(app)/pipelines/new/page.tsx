@@ -18,5 +18,5 @@ export default function NewPipelinePage() {
     );
   }
   if (!specs.data || !isClient) return <BuilderMessage title="Loading the builder…" />;
-  return <OpenBuilder pipelineId={null} version={null} specs={specs.data.specs} />;
+  return <OpenBuilder pipelineId={null} pipeline={null} version={null} specs={specs.data.specs} />;
 }

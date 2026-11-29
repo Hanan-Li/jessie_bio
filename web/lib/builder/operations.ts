@@ -36,6 +36,9 @@ export type Applied = {
 
 export const emptyCanvas: Canvas = { nodes: [], edges: [] };
 
+/** What a new pipeline is called until the user names it. */
+export const NEW_PIPELINE_NAME = "Untitled pipeline";
+
 /**
  * The id for a new step of `spec`: `fastqc_1`, then `fastqc_2`, … taking
  * the smallest number not in use. Spec ids are lowercase identifiers, so

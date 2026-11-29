@@ -35,6 +35,8 @@ export type BuilderState = Draft & {
   future: Snapshot[];
   /** The snapshot taken by `beginChange`, waiting for `endChange`. */
   pending: Snapshot | null;
+  /** The step the inspector shows. View state: not in the draft or history. */
+  selected: string | null;
 
   /**
    * Apply operations as one undo entry. `positions` places nodes the
@@ -50,6 +52,9 @@ export type BuilderState = Draft & {
   /** Finish it: one undo entry, or none if nothing changed. */
   endChange: () => void;
   rename: (name: string) => void;
+  select: (node: string | null) => void;
+  /** Start over from `draft`, forgetting the history (after a save). */
+  reset: (draft: Draft) => void;
   undo: () => void;
   redo: () => void;
 };
@@ -74,6 +79,7 @@ export function createBuilderStore(initial: Draft) {
       past: [],
       future: [],
       pending: null,
+      selected: null,
 
       apply: (operations, positions = {}) => {
         const before = snapshot();
@@ -105,6 +111,18 @@ export function createBuilderStore(initial: Draft) {
       },
 
       rename: (name) => set({ name }),
+
+      select: (node) => set({ selected: node }),
+
+      reset: (draft) =>
+        set({
+          ...draft,
+          layout: placeMissing(draft.canvas, draft.layout),
+          past: [],
+          future: [],
+          pending: null,
+          selected: null,
+        }),
 
       undo: () => {
         const { past, future } = get();

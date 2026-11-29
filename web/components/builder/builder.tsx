@@ -7,19 +7,25 @@ import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { NodeSpec } from "@/lib/api/types";
+import type { NodeSpec, PipelineView } from "@/lib/api/types";
 import { discardDraft, sameContent, saveDraft } from "@/lib/builder/drafts";
 import type { Draft } from "@/lib/builder/store";
+import { useValidation, type Verdict } from "@/lib/builder/validation";
 
 import { useBuilder, useBuilderStore } from "./builder-context";
 import { BuilderCanvas } from "./canvas";
+import { Inspector } from "./inspector";
 import { Palette } from "./palette";
+import { ProblemsDrawer } from "./problems-drawer";
+import { ProblemsProvider } from "./problems-context";
+import { SaveButton } from "./save";
+import { VersionPicker } from "./version-picker";
 
 export type BuilderProps = {
   /** `null` for a pipeline that hasn't been saved yet. */
   pipelineId: string | null;
-  /** The saved version the draft starts from, if any. */
-  base: { id: string; version: number; draft: Draft } | null;
+  /** The saved version the draft starts from, if any, and its pipeline. */
+  base: { id: string; version: number; pipeline: PipelineView } | null;
   /** What "no changes" means: the saved version, or an empty canvas. */
   baseline: Draft;
   specs: NodeSpec[];
@@ -34,29 +40,67 @@ export type BuilderProps = {
 export function Builder({ pipelineId, base, baseline, specs, onDiscard }: BuilderProps) {
   useDraftAutosave(pipelineId, base?.id, baseline);
   useUndoShortcuts();
+  const canvas = useBuilder((s) => s.canvas);
+  const { verdict, error, checking } = useValidation(canvas);
+  const problems = verdict && !verdict.valid ? verdict.problems : [];
 
   return (
-    <div className="-mx-8 -my-6 flex h-screen flex-col">
-      <Toolbar pipelineId={pipelineId} base={base} baseline={baseline} onDiscard={onDiscard} />
-      <div className="flex min-h-0 flex-1">
-        <Palette specs={specs} />
-        <div className="min-w-0 flex-1">
+    <ProblemsProvider problems={problems}>
+      <div className="-mx-8 -my-6 flex h-screen flex-col">
+        <Toolbar
+          pipelineId={pipelineId}
+          base={base}
+          baseline={baseline}
+          onDiscard={onDiscard}
+          check={{ verdict, checking, failed: error !== null }}
+        />
+        <div className="flex min-h-0 flex-1">
+          <Palette specs={specs} />
           {/* Gives the canvas's hooks (screen ↔ canvas coordinates) their context. */}
           <ReactFlowProvider>
-            <BuilderCanvas />
+            <div className="relative min-w-0 flex-1">
+              <BuilderCanvas />
+              <ProblemsDrawer />
+            </div>
           </ReactFlowProvider>
+          <Inspector />
         </div>
       </div>
-    </div>
+    </ProblemsProvider>
   );
 }
 
-function Toolbar({ pipelineId, base, baseline, onDiscard }: Omit<BuilderProps, "specs">) {
+type Check = { verdict: Verdict | undefined; checking: boolean; failed: boolean };
+
+/** "Ready to run", "2 problems", "Checking…" (docs/UX.md §4.4). */
+function CheckStatus({ check, empty }: { check: Check; empty: boolean }) {
+  if (empty) return null;
+  if (check.failed) return <span className="text-xs text-destructive">Couldn&apos;t check</span>;
+  if (!check.verdict || check.checking)
+    return <span className="text-xs text-muted-foreground">Checking…</span>;
+  if (check.verdict.valid)
+    return <span className="text-xs text-emerald-700 dark:text-emerald-400">Ready to run</span>;
+  const n = check.verdict.problems.length;
+  return (
+    <span className="text-xs font-medium text-destructive">
+      {n === 1 ? "1 problem" : `${n} problems`}
+    </span>
+  );
+}
+
+function Toolbar({
+  pipelineId,
+  base,
+  baseline,
+  onDiscard,
+  check,
+}: Omit<BuilderProps, "specs"> & { check: Check }) {
   const store = useBuilderStore();
   const name = useBuilder((s) => s.name);
   const canUndo = useBuilder((s) => s.past.length > 0);
   const canRedo = useBuilder((s) => s.future.length > 0);
   const changed = useBuilder((s) => !sameContent(s, baseline));
+  const empty = useBuilder((s) => s.canvas.nodes.length === 0);
 
   return (
     <header className="flex items-center gap-3 border-b px-4 py-2.5">
@@ -75,10 +119,13 @@ function Toolbar({ pipelineId, base, baseline, onDiscard }: Omit<BuilderProps, "
       ) : (
         <h1 className="font-medium">{name}</h1>
       )}
-      <span className="text-sm text-muted-foreground">
-        {base ? `v${base.version}` : "New pipeline"}
-        {changed && " · Draft kept in this browser"}
-      </span>
+      {base ? (
+        <VersionPicker pipeline={base.pipeline} current={base.version} changed={changed} />
+      ) : (
+        <span className="text-sm text-muted-foreground">New pipeline</span>
+      )}
+      {changed && <span className="text-xs text-muted-foreground">Draft kept in this browser</span>}
+      <CheckStatus check={check} empty={empty} />
       <div className="ml-auto flex items-center gap-1">
         {changed && (
           <Button
@@ -112,7 +159,16 @@ function Toolbar({ pipelineId, base, baseline, onDiscard }: Omit<BuilderProps, "
         >
           <Redo2 />
         </Button>
-        <span className="ml-2 text-xs text-muted-foreground">Saving comes in the next update</span>
+        <div className="ml-3">
+          <SaveButton
+            pipelineId={pipelineId}
+            baseVersion={base?.version}
+            changed={changed}
+            checking={check.checking}
+            checkFailed={check.failed}
+            verdict={check.verdict}
+          />
+        </div>
       </div>
     </header>
   );

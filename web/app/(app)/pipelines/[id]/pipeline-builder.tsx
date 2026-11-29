@@ -49,6 +49,18 @@ export function PipelineBuilder() {
       />
     );
   }
-  if (!specs.data || !version.data) return <BuilderMessage title="Loading the builder…" />;
-  return <OpenBuilder pipelineId={id} version={version.data} specs={specs.data.specs} />;
+  if (!specs.data || !pipeline.data || !version.data) {
+    return <BuilderMessage title="Loading the builder…" />;
+  }
+  // Keyed by version: opening another version (the picker, or a save)
+  // starts a fresh builder instead of reusing this one's state.
+  return (
+    <OpenBuilder
+      key={version.data.id}
+      pipelineId={id}
+      pipeline={pipeline.data}
+      version={version.data}
+      specs={specs.data.specs}
+    />
+  );
 }

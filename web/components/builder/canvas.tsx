@@ -20,6 +20,7 @@ import type { Operation } from "@/lib/builder/operations";
 
 import { useBuilder, useBuilderStore, useSpecs } from "./builder-context";
 import { STEP_MIME, readDraggedStep } from "./palette";
+import { edgeId, useProblems } from "./problems-context";
 import { StepCard, type StepNode } from "./step-node";
 
 const nodeTypes = { step: StepCard };
@@ -46,6 +47,7 @@ export function BuilderCanvas() {
   const { screenToFlowPosition } = useReactFlow();
   const [view, setView] = useState<ViewState>({});
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
+  const problems = useProblems();
 
   // `useMemo` rebuilds the lists only when their inputs change, not on
   // every render.
@@ -76,9 +78,13 @@ export function BuilderCanvas() {
           target: edge.to.node,
           targetHandle: edge.to.port,
           selected: selectedEdges.has(id),
+          // An edge the server rejects is drawn in red (docs/UX.md §5.2).
+          ...(problems.edges.has(id) && {
+            style: { stroke: "var(--destructive)", strokeWidth: 2 },
+          }),
         };
       }),
-    [canvas, selectedEdges],
+    [canvas, selectedEdges, problems],
   );
 
   function onNodesChange(changes: NodeChange<StepNode>[]) {
@@ -156,6 +162,10 @@ export function BuilderCanvas() {
       onEdgesChange={onEdgesChange}
       onDelete={onDelete}
       onConnect={onConnect}
+      // The inspector follows the selected step.
+      onSelectionChange={({ nodes: chosen }) =>
+        store.getState().select(chosen.length === 1 ? chosen[0].id : null)
+      }
       isValidConnection={(c) => {
         const { from, to } = toPorts(c);
         return canConnect(store.getState().canvas, specs, from, to);
@@ -181,8 +191,4 @@ export function BuilderCanvas() {
       <Controls showInteractive={false} />
     </ReactFlow>
   );
-}
-
-export function edgeId(from: { node: string; port: string }, to: { node: string; port: string }) {
-  return `${from.node}.${from.port}->${to.node}.${to.port}`;
 }

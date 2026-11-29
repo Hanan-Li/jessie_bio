@@ -68,6 +68,13 @@ describe("builder store", () => {
     expect(store.getState().canvas.nodes.map((n) => n.id)).toEqual(["multiqc_1"]);
   });
 
+  it("starts over on reset", () => {
+    const store = fresh();
+    store.getState().apply([add]);
+    store.getState().reset({ name: "Untitled", canvas: emptyCanvas, layout: {} });
+    expect(store.getState()).toMatchObject({ name: "Untitled", canvas: emptyCanvas, past: [] });
+  });
+
   it("changes nothing when an operation doesn't fit", () => {
     const store = fresh();
     expect(() => store.getState().apply([add, { op: "remove_step", node: "ghost" }])).toThrow();
