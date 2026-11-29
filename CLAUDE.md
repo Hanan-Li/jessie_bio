@@ -22,7 +22,7 @@ A no-code, scientist-focused bioinformatics platform: a visual pipeline builder 
   - `crates/protocol`: formats that cross process boundaries: `job.json`, manifests, digests and the shared hasher, `result.json`, port types, the agent messages, blobs and trees, format versions (serde, csv, sha2). Versioning rules in `docs/DESIGN.md` §4.1: no `deny_unknown_fields` here, `format_version` on top-level documents.
   - `crates/api` (P0c, built per `docs/DESIGN.md` §4.3): the `api` server, axum + sqlx + Postgres, migrations in `crates/api/migrations/`; depends on `compiler` and `protocol`.
 - Node library: `nodes/<id>/<version>/` (spec.json, vendored nf-core module, UPSTREAM.md).
-- Frontend (later): Next.js + React Flow.
+- Frontend: `web/`, Next.js 16 (App Router, client-rendered) + TypeScript, Tailwind, shadcn/ui-style components, TanStack Query; React Flow and Zustand for the builder. Architecture in `docs/UX.md` §10. Next 16 differs from older Next: read `web/AGENTS.md` and the docs in `web/node_modules/next/dist/docs/` before writing Next code.
 - Workflow engine: Nextflow DSL2. Generated code targets strict syntax.
 - Job queue: Postgres `FOR UPDATE SKIP LOCKED`, hand-rolled.
 
@@ -36,6 +36,7 @@ P0 is built inside-out:
 ## Conventions
 
 - Run `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` before calling work done. The api tests need Postgres: `scripts/dev-db.sh`, then `export DATABASE_URL=postgres://jessie:jessie@localhost:5433/jessie`.
+- After changing `web/`: in `web/`, run `npm run format`, `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` (CI's `web` job runs the same, with `format:check`). Check UI changes in a real browser against a running API.
 - Run `nextflow lint nodes/` after changing any Nextflow module (Nextflow 26.10.5, Java 17; CI pins the same version).
 - Run `scripts/stub-run.sh` after changing codegen or a module: it compiles the test canvas, lints the generated project and stub-runs it (no containers).
 - Run `scripts/e2e.sh` (needs `DATABASE_URL` and Nextflow) after changing the API, the queue or `agent serve`: it launches a run through the API and has `agent serve` stub-run it.

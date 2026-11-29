@@ -16,6 +16,7 @@ crates/agent/      runs a compiled job with Nextflow and records the result (the
 crates/api/        the control plane: HTTP API on Postgres (the `api` server); migrations/
 crates/protocol/   formats shared by compiler, agent and API: job interfaces, manifests,
                    digests, job results, port types
+web/               the web UI: Next.js + TypeScript (docs/UX.md); talks to the API via /api
 nodes/             the node library: one directory per node version (spec, module, provenance)
 scripts/           stub-run.sh: compile the test canvas, lint it, stub-run it with the agent
                    dev-db.sh: start the development Postgres in Docker
@@ -27,6 +28,7 @@ scripts/           stub-run.sh: compile the test canvas, lint it, stub-run it wi
 
 - Rust (version pinned in `rust-toolchain.toml`; rustup installs it automatically)
 - Java 17+ and Nextflow 26.10.5, for anything that runs Nextflow
+- Node.js 22 (pinned in `web/.nvmrc`) and npm, for the web UI
 - `curl` and `jq`, for `scripts/register-dataset.sh` (`sudo apt install jq`)
 - Docker, for real runs and the development database. Your user must be able
   to use it without `sudo`:
@@ -56,6 +58,11 @@ cargo test --locked       # needs DATABASE_URL (see above) for the api tests
 nextflow lint nodes/
 scripts/stub-run.sh      # compile + lint + stub run, no containers or real data
 scripts/e2e.sh           # API + agent serve + a launched run, stub-run (needs DATABASE_URL)
+
+cd web                   # the web UI
+npm ci                   # once, and after package-lock.json changes
+npm run format:check     # Prettier (npm run format fixes it)
+npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 ## Compile a canvas
@@ -215,6 +222,22 @@ Each attempt runs in `out/agent/jobs/<job_id>/<attempt>/` (the lease, the
 project, the input manifests and the run directory); project files are cached
 by digest in `~/.cache/jessie-agent/blobs` (`--cache-dir` to change). Leave out
 `--stub` for real runs with Docker.
+
+## Run the web UI
+
+The UI is a Next.js app in `web/`. The browser only talks to the Next server,
+which forwards `/api/*` to the API (`JESSIE_API_URL`, default
+`http://127.0.0.1:8470`), so start the API first (above), then:
+
+```bash
+cd web
+npm ci
+npm run dev               # http://localhost:3000, reloads as you edit
+```
+
+Sign in with the API's `JESSIE_DEV_TOKEN`. It is kept for the browser tab
+only. Built so far: sign-in, the sidebar and the pipelines list; the build
+order is in `docs/UX.md` §8.
 
 ## End-to-end test
 

@@ -44,6 +44,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 - **Frontend architecture** (2026-11-28): before any UI code, David asked for the UI architecture plan; he is new to UI code and asked for senior judgment on it. Approved as written in `docs/UX.md` §10: a client-rendered Next.js app whose only backend is the Rust API, TanStack Query for server data, a Zustand store for the builder draft, and every type rule kept on the server (the palette's `connects_to`, live `/api/validate`).
 - **Builder API, as built** (2026-11-28, UX §8 step 1): launch and `GET /api/pipeline-versions/{id}` share one function for a pipeline's run inputs, so what the launch dialog asks for is exactly what launch checks. The layout's positions for nodes not on the canvas are dropped on save, never refused. Descriptions and groups for the palette moved to step 3: adding fields to an already-published spec version changes it, and the library sync refuses changed versions.
 
+- **Web skeleton, as built** (2026-11-29, UX §8 step 2): `create-next-app` now produces Next 16 with Cache Components and partial prefetching on, and an `AGENTS.md` warning that it differs from older Next; kept as generated. shadcn/ui's registry (ui.shadcn.com) is blocked by the cloud session's network policy, so its components were written by hand in the same shape. Checked in Chromium (Playwright) against a running API: redirect to sign-in, a refused token, sign-in, the pipelines list, a reload keeping the session, sign-out, and a stale token sending the user back with the reason, in light and dark mode.
+
 ## Progress log
 
 Dates are when the work reached `main`.
