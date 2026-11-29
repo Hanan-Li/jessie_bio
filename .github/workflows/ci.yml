@@ -122,6 +122,8 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
+      # Generates the route types (`LayoutProps`, …) that `next build` and
+      # `next dev` otherwise write, then checks the types.
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
