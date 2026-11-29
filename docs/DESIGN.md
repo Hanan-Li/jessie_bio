@@ -683,6 +683,8 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 - Projects/datasets/samples/files; report view with provenance links
 - RBAC per §8; audit log; reference registry with human + mouse
 
+**After P1 — AI assistant.** A chatbox on the builder where the assistant builds or changes the pipeline with the same canvas operations a person uses, streamed onto the canvas as it works, reviewed and undone as one step. Designed in `docs/AI_ASSISTANT.md`.
+
 **P2 — hybrid & sovereignty.** Installable agent packaging, BYO-cloud provisioning, sovereign-tier data gateway, AWS Batch/Slurm executors (multi-machine level 1), whole-run placement across environments (level 2), SSO (WorkOS), metadata-sensitivity mode design. Segment placement across environments (level 3, "data flows downhill") at the end of P2 or in P3.
 
 **P3 — ecosystem.** Node-authoring tooling + registry for institutional cores, tool-level palette, second domain (variant calling — proves the type system generalizes), template sharing.
