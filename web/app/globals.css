@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+/*
+ * Colour tokens, shadcn/ui style: components use names like `bg-muted` or
+ * `text-muted-foreground`, never raw colours, so dark mode (and a later
+ * theme) only changes the values here.
+ */
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.21 0.01 260);
+  --muted: oklch(0.97 0.003 260);
+  --muted-foreground: oklch(0.5 0.015 260);
+  --border: oklch(0.92 0.005 260);
+  --primary: oklch(0.45 0.12 255);
+  --primary-foreground: oklch(0.99 0 0);
+  --destructive: oklch(0.55 0.2 25);
+  --ring: oklch(0.6 0.12 255);
+  --radius: 0.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.17 0.01 260);
+    --foreground: oklch(0.95 0.005 260);
+    --muted: oklch(0.23 0.01 260);
+    --muted-foreground: oklch(0.7 0.015 260);
+    --border: oklch(0.3 0.01 260);
+    --primary: oklch(0.7 0.12 255);
+    --primary-foreground: oklch(0.17 0.01 260);
+    --destructive: oklch(0.68 0.18 25);
+    --ring: oklch(0.7 0.12 255);
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-ring: var(--ring);
+  --radius-md: var(--radius);
+  /* The system's own fonts: nothing to download at build or page load. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+}

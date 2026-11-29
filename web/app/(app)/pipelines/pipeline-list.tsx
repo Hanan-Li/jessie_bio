@@ -1,0 +1,81 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableCell, TableHead, TableRow } from "@/components/ui/table";
+import { usePipelines } from "@/lib/api/queries";
+import { dateTime, timeAgo } from "@/lib/format";
+
+/**
+ * The pipelines list. A query is always in one of three states, and each
+ * gets its own screen: loading (placeholder rows), failed (what went wrong
+ * and a retry), or loaded (the table, or an empty state).
+ */
+export function PipelineList() {
+  const { data, error, isPending, refetch, isRefetching } = usePipelines();
+
+  if (isPending) {
+    return (
+      <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading pipelines">
+        {[0, 1, 2].map((row) => (
+          <Skeleton key={row} className="h-10" />
+        ))}
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div role="alert" className="rounded-md border border-destructive/40 p-4 text-sm">
+        <p className="font-medium">Couldn&apos;t load pipelines.</p>
+        <p className="mt-1 text-muted-foreground">{error.message}</p>
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-3"
+          onClick={() => refetch()}
+          disabled={isRefetching}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  if (data.pipelines.length === 0) {
+    return (
+      <div className="rounded-md border border-dashed p-6 text-sm">
+        <p className="font-medium">No pipelines yet.</p>
+        <p className="mt-1 text-muted-foreground">
+          The builder comes next. Until then, a pipeline saved with POST /api/pipelines (see the
+          README) shows up here.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <Table>
+      <thead>
+        <tr>
+          <TableHead>Name</TableHead>
+          <TableHead>Latest version</TableHead>
+          <TableHead>Saved</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        {data.pipelines.map((pipeline) => (
+          <TableRow key={pipeline.id}>
+            <TableCell className="font-medium">{pipeline.name}</TableCell>
+            <TableCell className="text-muted-foreground">v{pipeline.latest_version}</TableCell>
+            <TableCell className="text-muted-foreground">
+              <time dateTime={pipeline.updated_at} title={dateTime(pipeline.updated_at)}>
+                {timeAgo(pipeline.updated_at)}
+              </time>
+            </TableCell>
+          </TableRow>
+        ))}
+      </tbody>
+    </Table>
+  );
+}
