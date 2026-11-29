@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — Initial UX
 
-**Status:** Draft v1, being built (§8 steps 1-6 done) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
+**Status:** Draft v1, being built (§8 steps 1-6 done; paused before step 7, see §11) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
 
 The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
 
@@ -233,3 +233,35 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - It ends on "Run launched" with the run id, until the run page exists (step 8).
 
 **Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.
+
+## 11. Implementation progress (where to pick up)
+
+Written 2026-11-29, when David paused the build after step 6, so that it can be picked up later without the original conversation.
+
+**Done.** All on `main`, one PR per step, each checked in Chromium against a running API:
+
+| Step | What | PRs |
+|---|---|---|
+| 1 | API for the builder: node specs with `connects_to`, pipelines list, pipeline, version with layout | #34 |
+| 2 | `web/` skeleton: Next.js 16, shadcn/ui from the CLI, TanStack Query, sign-in, sidebar, pipelines list | #36, #37 |
+| 3 | Builder part 1: palette, canvas, typed canvas operations, snapshot undo, drafts in `localStorage`, auto-layout | #38 |
+| 4 | Builder part 2: live validation, problems on steps, wires and in a drawer, inspector, save as new version, version picker | #39 |
+| 5 | API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` (agent status decided by the server) | #40 |
+| 6 | Launch dialog: Run in the builder, where / inputs / review, server problems on the row they concern, ends on the run id | #41 |
+
+What each step built, and why, is under "As built" in §10.
+
+**Next: step 7, the API for runs.** Nothing is written yet. The plan, already worked out:
+- **Store which steps each job runs.** `RunView` needs each job's nodes, and the compiler knows them only at launch (`ExecutionPlan::jobs()[i].nodes()`, mapped to canvas ids through `plan.pipeline().graph()[index].id`). Recomputing them later from the canvas would silently change if the compiler's segmentation changes, so they are recorded: a migration `0006` adds `jobs.nodes TEXT[] NOT NULL DEFAULT '{}'` and backfills old rows from the node names in `interface->'outputs'`; `queue::NewJob` gains `nodes: Vec<String>`, written by `enqueue_run`; launch fills it; the test helpers in `crates/api/src/testing.rs` (`fastqc_job`, `multiqc_job`) set it.
+- **`RunView` gains** each job's `nodes`, `created_at` and `finished_at`, and the run's `pipeline_name` and `pipeline_version` (a left join, since the queue's own tests make runs without a pipeline).
+- **`GET /api/runs?state=`**: newest first, limited (about 100), `state` checked against the four run states (a bad value is `400 invalid_request`). Each row: run id, state, times, pipeline id, name and version, compute environment (from its jobs: `runs` has no column for it), the datasets it read (from `run_inputs`), and step counts by state (`total`, `succeeded`, `running`, `failed`) summed from `array_length(nodes, 1)` per job state, since a step's state is its job's (§5.1). "Waiting for an agent" is a running run with nothing leased, which the UI can tell from the counts.
+- Then step 8 (runs list and run page) uses these, polls with `refetchInterval`, and makes Runs the home page.
+
+**After that:** steps 8 to 10 as listed in §8. Not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
+
+**Known rough edges, for later:**
+- Every `scripts/e2e.sh` run against a development database leaves a compute environment, agent and dataset named `e2e-…`, so the launch dialog lists many "No agent online" environments there. A cleanup flag on the script, or listing only environments with agents seen recently first, would help.
+- The datasets list has no per-sample file counts, so the dialog can't warn about single-end files for a paired input before launch; the server refuses it and the dialog shows why on the row. Adding counts to `GET /api/datasets` would allow an earlier warning.
+- An agent's `last_seen_at` only moves on lease polls; a busy agent counts as online because it holds a live lease (§5.1), which `GET /api/compute-envs` checks.
+
+**How to check UI work** (CLAUDE.md has the full list): in `web/`, `npm run format`, `lint`, `typecheck`, `test`, `build`; then run the API (`DATABASE_URL=… JESSIE_DEV_TOKEN=… target/debug/api`, port 8470) and `npx next start` (port 3000), and drive it with Playwright. Next keeps pages you left mounted but hidden (React `<Activity>`, §10 step 2), so browser scripts must pick visible elements (`.filter({ visible: true })` or role queries). An agent shows as online for a minute after one `POST /api/agent/lease` with its token, which is enough to try the launch dialog without running `agent serve`.
