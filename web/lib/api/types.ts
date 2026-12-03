@@ -157,3 +157,83 @@ export type LaunchProblemDetail = {
   input?: string;
   [field: string]: unknown;
 };
+
+// ---------------------------------------------------------------------------
+// Runs (crates/api/src/runs.rs, runs/list.rs)
+
+export type RunState = "running" | "succeeded" | "failed" | "cancelled";
+
+export type JobState =
+  "blocked" | "queued" | "leased" | "succeeded" | "failed" | "cancelled" | "skipped";
+
+/** Nextflow's final status for a task; `other` for anything newer. */
+export type TaskStatus = "completed" | "cached" | "failed" | "aborted" | "other";
+
+/** Steps by state, summed from the jobs that run them. */
+export type StepCounts = { total: number; succeeded: number; running: number; failed: number };
+
+/** `GET /api/runs`: a row of the runs list. */
+export type RunSummary = {
+  run_id: string;
+  state: RunState;
+  created_at: string;
+  finished_at: string | null;
+  pipeline_version_id: string | null;
+  pipeline_id: string | null;
+  pipeline_name: string | null;
+  pipeline_version: number | null;
+  compute_env: string | null;
+  datasets: { input: string; dataset_id: string; name: string }[];
+  steps: StepCounts;
+};
+
+export type RunList = { runs: RunSummary[] };
+
+export type TaskView = {
+  name: string;
+  status: TaskStatus;
+  exit_code: number | null;
+  duration_ms: number | null;
+};
+
+export type OutputView = {
+  name: string;
+  sample: string | null;
+  uri: string;
+  digest: string;
+  size: number;
+  agent_id: string;
+};
+
+export type JobView = {
+  index: number;
+  /** The canvas nodes (steps) this job runs. */
+  nodes: string[];
+  state: JobState;
+  created_at: string;
+  finished_at: string | null;
+  attempt: number;
+  agent_id: string | null;
+  cancel_requested: boolean;
+  progress: string | null;
+  failure_reason: string | null;
+  tasks: TaskView[];
+  warnings: string[];
+  outputs: OutputView[];
+};
+
+/** `GET /api/runs/{id}`. */
+export type RunView = {
+  run_id: string;
+  state: RunState;
+  created_at: string;
+  finished_at: string | null;
+  pipeline_version_id: string | null;
+  pipeline_id: string | null;
+  pipeline_name: string | null;
+  pipeline_version: number | null;
+  compute_env: string | null;
+  /** Run input → dataset id. */
+  inputs: Record<string, string>;
+  jobs: JobView[];
+};

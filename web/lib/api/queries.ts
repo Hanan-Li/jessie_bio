@@ -16,6 +16,9 @@ import type {
   PipelineList,
   PipelineVersionView,
   PipelineView,
+  RunList,
+  RunState,
+  RunView,
 } from "./types";
 
 export const queryKeys = {
@@ -25,6 +28,10 @@ export const queryKeys = {
   nodeSpecs: ["node-specs"] as const,
   datasets: ["datasets"] as const,
   computeEnvs: ["compute-envs"] as const,
+  /** Every runs query starts with `"runs"`, so invalidating this refreshes them all. */
+  allRuns: ["runs"] as const,
+  runs: (state?: RunState) => ["runs", "list", state ?? "all"] as const,
+  run: (id: string) => ["runs", id] as const,
 };
 
 export function usePipelines() {
@@ -77,5 +84,36 @@ export function useComputeEnvs() {
     queryKey: queryKeys.computeEnvs,
     queryFn: () => api<ComputeEnvList>("/api/compute-envs"),
     refetchInterval: 15_000,
+  });
+}
+
+/** How often a page with a running run asks again (docs/UX.md §9: polling for now). */
+export const RUN_POLL_MS = 3_000;
+
+/** The runs list, refreshed while any run on it is running. */
+export function useRuns(state?: RunState) {
+  return useQuery({
+    queryKey: queryKeys.runs(state),
+    queryFn: () => api<RunList>(state ? `/api/runs?state=${state}` : "/api/runs"),
+    // A function: decided again after every answer, so polling stops once
+    // nothing on the page can change.
+    refetchInterval: (query) =>
+      query.state.data?.runs.some((run) => run.state === "running") ? RUN_POLL_MS : false,
+  });
+}
+
+/**
+ * One run. Polls while it is running, and also while a cancelled run's
+ * jobs are still stopping.
+ */
+export function useRun(id: string) {
+  return useQuery({
+    queryKey: queryKeys.run(id),
+    queryFn: () => api<RunView>(`/api/runs/${encodeURIComponent(id)}`),
+    refetchInterval: (query) => {
+      const run = query.state.data;
+      const live = run?.state === "running" || run?.jobs.some((job) => job.state === "leased");
+      return live ? RUN_POLL_MS : false;
+    },
   });
 }

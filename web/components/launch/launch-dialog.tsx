@@ -1,7 +1,8 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { CircleAlert } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -55,8 +56,8 @@ const STEPS: { id: Step; label: string }[] = [
 
 /**
  * Launch a saved pipeline version (docs/UX.md §4.5): where to run, a
- * dataset for each input, then review and launch. Ends on the new run's
- * id until the run page exists (§8 step 8).
+ * dataset for each input, then review and launch, which opens the new
+ * run's page.
  */
 export function LaunchDialog({
   versionId,
@@ -118,6 +119,7 @@ function LaunchSteps({
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [step, setStep] = useState<Step>("where");
   const [envId, setEnvId] = useState(() => defaultEnv(envs));
   const [chosen, setChosen] = useState<Record<string, string | undefined>>({});
@@ -127,9 +129,13 @@ function LaunchSteps({
   const launch = useMutation({
     mutationFn: (request: LaunchRequest) =>
       api<Launched>("/api/runs", { method: "POST", body: request }),
-    onSuccess: () => {
-      // Agents' current jobs change; the runs list will want this too.
+    onSuccess: (launched) => {
+      // Agents' current jobs change, and there is a new run to list.
       queryClient.invalidateQueries({ queryKey: queryKeys.computeEnvs });
+      queryClient.invalidateQueries({ queryKey: queryKeys.allRuns });
+      // Straight to the run page (docs/UX.md §4.5), where it can be watched.
+      router.push(`/runs/${launched.run_id}`);
+      onDone();
     },
   });
   const rejected =
@@ -138,30 +144,6 @@ function LaunchSteps({
       : undefined;
 
   const title = `Run ${version.pipeline_name} v${version.version}`;
-
-  if (launch.data) {
-    return (
-      <Shell title="Run launched" description={title}>
-        <div className="flex gap-3 text-sm">
-          <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-          <div className="space-y-2">
-            <p>
-              It&apos;s queued, and starts when an agent in <strong>{envId}</strong> picks it up.
-            </p>
-            <p className="text-muted-foreground">
-              The run page comes in a later update. Until then, this is the run&apos;s id:
-            </p>
-            <code className="block rounded-md bg-muted px-2 py-1.5 font-mono text-xs select-all">
-              {launch.data.run_id}
-            </code>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button onClick={onDone}>Done</Button>
-        </DialogFooter>
-      </Shell>
-    );
-  }
 
   const chooseEnv = (id: string) => {
     setEnvId(id);

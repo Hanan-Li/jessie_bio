@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe("SignInForm", () => {
-  it("checks the token, keeps it and goes to the pipelines", async () => {
+  it("checks the token, keeps it and goes to the runs", async () => {
     const fetch = answer(200, { pipelines: [] });
     render(<SignInForm />);
 
@@ -32,7 +32,7 @@ describe("SignInForm", () => {
 
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer secret");
     expect(getToken()).toBe("secret");
-    expect(replace).toHaveBeenCalledWith("/pipelines");
+    expect(replace).toHaveBeenCalledWith("/runs");
   });
 
   it("says when the token is refused, and keeps nothing", async () => {

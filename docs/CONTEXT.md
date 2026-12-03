@@ -57,6 +57,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 
 - **API for runs** (2026-12-03, UX §8 step 7, after a pause recorded in UX §11): which steps each job runs is recorded at launch (`jobs.nodes`, migration 0006, backfilled from each job's output ports) rather than recomputed from the canvas, because a later change to segmentation would silently change old runs' pages. `GET /api/runs` counts steps by summing each job's node count by job state, since a step's state is its job's.
 
+- **Runs list and run page, as built** (2026-12-03, UX §8 step 8): Runs is home. Checked in Chromium against a real `agent serve --stub` run: launch opened the run page, which moved from Waiting for an agent to Running to Succeeded by polling, with tasks and outputs; cancelling from the page; the list and filters; light and dark. The dark-mode check caught the run graph's zoom buttons rendering blank until React Flow's `colorMode` was set.
+
 ## Progress log
 
 Dates are when the work reached `main`.
@@ -70,7 +72,7 @@ Dates are when the work reached `main`.
 - 2026-11-26: P0c PR 5, `agent serve`, in three parts: the blob cache and writing a lease to disk (#24), the HTTP client (#25), and the serve loop with heartbeats and results (#26). DESIGN.md §8.4, the trust and threat model, from the architecture review (#27).
 - 2026-11-28: review quick fixes: a 64 MiB limit on result bodies (#30) and an advisory lock around node library sync (#31). P0c PR 6, the end-to-end test in CI (`scripts/e2e.sh`); P0c is done.
 - 2026-11-28 to 2026-11-29: the web UI design (#32) and the AI assistant design (#35); `web/` skeleton (#36, #37); builder part 1 (#38) and part 2 (#39); the API for launch (#40) and the launch dialog (#41).
-- 2026-12-03: the API for runs.
+- 2026-12-03: the API for runs (#43); the runs list and run page.
 
 ## Honest market assessment (2026-09-27)
 
