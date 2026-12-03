@@ -31,13 +31,14 @@ use protocol::result::{JobResult, TaskStatus};
 use protocol::types::{Cardinality, SemanticType};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json as JsonColumn;
+use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::blobs::store_tree;
-use crate::error::ApiError;
+use crate::error::{ApiError, ErrorBody};
 use crate::pipelines;
-use crate::queue::{self, JobKind, NewJob, NewRun};
+use crate::queue::{self, JobKind, JobState, NewJob, NewRun, RunState};
 use crate::users::User;
 
 mod list;
@@ -49,10 +50,18 @@ pub fn routes() -> Router<AppState> {
         .route("/api/runs/{id}/cancel", post(cancel))
 }
 
+/// This module's part of the OpenAPI description (`crate::openapi`).
+#[derive(OpenApi)]
+#[openapi(
+    paths(list::list_runs, launch, status, cancel),
+    components(schemas(LaunchProblem))
+)]
+pub(crate) struct Docs;
+
 // ---------------------------------------------------------------------------
 // Launch
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 struct LaunchRequest {
     pipeline_version_id: Uuid,
     compute_env: String,
@@ -61,7 +70,7 @@ struct LaunchRequest {
     inputs: BTreeMap<String, Uuid>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 struct Launched {
     run_id: Uuid,
 }
@@ -70,7 +79,7 @@ struct Launched {
 /// like `ValidationError`, so the launch form can point at the input
 /// concerned. Internally tagged (`code` beside the fields), with a
 /// `message` added when sent.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, ToSchema)]
 #[serde(tag = "code", rename_all = "snake_case")]
 enum LaunchProblem {
     #[error("compute environment `{compute_env}` does not exist")]
@@ -146,6 +155,19 @@ struct Dataset {
     files: Vec<(String, InputFile)>,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/runs",
+    tag = "runs",
+    request_body = LaunchRequest,
+    responses(
+        (status = 201, description = "Queued", body = Launched),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 404, description = "No such pipeline version", body = ErrorBody),
+        (status = 422, description = "`invalid_launch`: every problem in `details`, each a `LaunchProblem` plus a `message`", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn launch(
     State(state): State<AppState>,
     _user: User,
@@ -406,11 +428,10 @@ fn resolve(cardinality: Cardinality, files: Vec<(String, InputFile)>) -> Resolve
 // ---------------------------------------------------------------------------
 // Status
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct RunView {
     run_id: Uuid,
-    /// `running`, `succeeded`, `failed` or `cancelled` (DESIGN.md §6).
-    state: String,
+    state: RunState,
     created_at: String,
     finished_at: Option<String>,
     pipeline_version_id: Option<Uuid>,
@@ -425,13 +446,13 @@ struct RunView {
     jobs: Vec<JobView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct JobView {
     index: i32,
     /// The canvas nodes (steps) it runs: a step's state is its job's
     /// (docs/UX.md §5.1). Empty only for jobs from tests that set none.
     nodes: Vec<String>,
-    state: String,
+    state: JobState,
     created_at: String,
     /// When it reached a final state.
     finished_at: Option<String>,
@@ -448,7 +469,7 @@ struct JobView {
 }
 
 /// A task as the run monitor shows it: the essentials of a `TaskRecord`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct TaskView {
     name: String,
     status: TaskStatus,
@@ -456,7 +477,7 @@ struct TaskView {
     duration_ms: Option<u64>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct OutputView {
     name: String,
     sample: Option<String>,
@@ -467,6 +488,18 @@ struct OutputView {
     agent_id: Uuid,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/runs/{id}",
+    tag = "runs",
+    params(("id" = Uuid, Path, description = "The run's id")),
+    responses(
+        (status = 200, body = RunView),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 404, description = "No such run", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn status(
     State(state): State<AppState>,
     _user: User,
@@ -583,7 +616,8 @@ async fn status(
                 nodes,
                 created_at,
                 finished_at,
-            )| {
+            )|
+             -> anyhow::Result<JobView> {
                 // A result is stored once the job has reported one; a retry
                 // keeps the last attempt's, so its tasks stay visible.
                 let (tasks, warnings) = match result {
@@ -602,10 +636,12 @@ async fn status(
                     ),
                     None => (Vec::new(), Vec::new()),
                 };
-                JobView {
+                Ok(JobView {
                     index,
                     nodes,
-                    state,
+                    // The text column into the enum: a state this code
+                    // doesn't know is a bug, reported as a 500.
+                    state: state.parse()?,
                     created_at,
                     finished_at,
                     attempt,
@@ -618,14 +654,16 @@ async fn status(
                     // `remove` takes the job's outputs out of the map, so
                     // they move into the view instead of being copied.
                     outputs: outputs.remove(&id).unwrap_or_default(),
-                }
+                })
             },
         )
-        .collect();
+        // An iterator of `Result`s collects into one `Result`: the first
+        // error, or every job.
+        .collect::<anyhow::Result<Vec<JobView>>>()?;
 
     Ok(Json(RunView {
         run_id,
-        state: run_state,
+        state: run_state.parse()?,
         created_at,
         finished_at,
         pipeline_version_id,
@@ -641,15 +679,28 @@ async fn status(
 // ---------------------------------------------------------------------------
 // Cancel
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 struct Cancelled {
     run_id: Uuid,
-    state: &'static str,
+    state: RunState,
 }
 
 /// Jobs that haven't started are cancelled at once; running ones are told
 /// through their next heartbeat (DESIGN.md §6), so the run is `cancelled`
 /// straight away while its jobs may take a little longer to stop.
+#[utoipa::path(
+    post,
+    path = "/api/runs/{id}/cancel",
+    tag = "runs",
+    params(("id" = Uuid, Path, description = "The run's id")),
+    responses(
+        (status = 200, description = "Cancelled; running jobs stop at their next heartbeat", body = Cancelled),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 404, description = "No such run", body = ErrorBody),
+        (status = 409, description = "`run_finished`: nothing left to cancel", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn cancel(
     State(state): State<AppState>,
     _user: User,
@@ -659,7 +710,7 @@ async fn cancel(
     if queue::cancel_run(&state.pool, run_id).await? {
         return Ok(Json(Cancelled {
             run_id,
-            state: "cancelled",
+            state: RunState::Cancelled,
         }));
     }
     // Not cancelled: either there's no such run, or it already finished.

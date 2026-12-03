@@ -63,6 +63,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 
 - **One command to run it locally** (2026-12-03, `scripts/dev.sh`): David wanted to start, run and test the platform on his own machine. The script starts the database, API, agent and web UI, and seeds a demo environment, agent, pipeline and dataset once, keeping the agent's token in `.dev/` because it is printed only at creation. Testing it found two traps: a leftover API on the port answered the new one's health check (so it now refuses to start if 8470 or 3000 is taken), and stopping `npm` left Next's server running (so each service runs in its own process group and the whole group is stopped).
 
+- **OpenAPI description** (2026-12-03, UX §8 step 10 part 1): the frontend's types were hand-written copies of the Rust structs, which nothing checked. utoipa derives a description from the structs and handlers; it is checked in and tested like a golden file, and the web will generate its types from it. Chosen over `ts-rs` (TypeScript straight from the structs), which is simpler but doesn't describe endpoints, because the AI assistant and other clients will want those. Making the description exact turned the string states into Rust enums.
+
 ## Progress log
 
 Dates are when the work reached `main`.

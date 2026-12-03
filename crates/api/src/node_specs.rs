@@ -22,22 +22,29 @@ use compiler::types::can_connect;
 use protocol::types::{Cardinality, SemanticType};
 use serde::Serialize;
 
+use utoipa::{OpenApi, ToSchema};
+
 use crate::AppState;
-use crate::error::ApiError;
+use crate::error::{ApiError, ErrorBody};
 use crate::users::User;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/node-specs", get(list_specs))
 }
 
-#[derive(Debug, Serialize)]
+/// This module's part of the OpenAPI description (`crate::openapi`).
+#[derive(OpenApi)]
+#[openapi(paths(list_specs))]
+pub(crate) struct Docs;
+
+#[derive(Debug, Serialize, ToSchema)]
 struct SpecList {
     specs: Vec<SpecView>,
 }
 
 /// A spec as the palette needs it. The module file and process name stay
 /// out: they are for codegen, not for people.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct SpecView {
     id: String,
     version: String,
@@ -48,7 +55,8 @@ struct SpecView {
     outputs: Vec<OutputView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = SpecPort)]
 struct PortView {
     name: String,
     #[serde(rename = "type")]
@@ -56,7 +64,8 @@ struct PortView {
     cardinality: Cardinality,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = SpecOutputPort)]
 struct OutputView {
     /// `#[serde(flatten)]` writes the port's fields next to `connects_to`
     /// instead of nesting them under a `port` key, so an output looks like
@@ -67,13 +76,23 @@ struct OutputView {
 }
 
 /// One input port of one spec version.
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, PartialEq, Eq, ToSchema)]
+#[schema(as = SpecPortRef)]
 struct PortRef {
     spec: String,
     version: String,
     port: String,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/node-specs",
+    tag = "node specs",
+    responses(
+        (status = 200, description = "Every published spec, with the inputs each output can feed", body = SpecList),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn list_specs(
     State(state): State<AppState>,
     _user: User,

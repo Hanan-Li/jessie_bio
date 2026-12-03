@@ -13,6 +13,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
+utoipa = { workspace = true, optional = true }
+
+[features]
+# Derives OpenAPI schemas for the types the API's JSON uses. Off by
+# default, so the agent doesn't build utoipa; the api crate turns it on.
+openapi = ["dep:utoipa"]
 
 [lints]
 workspace = true

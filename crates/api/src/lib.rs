@@ -38,6 +38,7 @@ pub mod datasets;
 pub mod error;
 pub mod node_library;
 pub mod node_specs;
+pub mod openapi;
 pub mod pipelines;
 pub mod queue;
 pub mod runs;
@@ -90,6 +91,7 @@ pub fn app(state: AppState) -> Router {
         .merge(datasets::routes())
         .merge(compute::routes())
         .merge(runs::routes())
+        .merge(openapi::routes())
         .with_state(state)
 }
 

@@ -14,31 +14,36 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json as JsonColumn;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::error::ApiError;
+use crate::error::{ApiError, ErrorBody};
+use crate::queue::RunState;
 use crate::users::User;
 
 /// Newest runs only: enough for the list until it gets paging.
 const LIMIT: i64 = 100;
 
-const RUN_STATES: [&str; 4] = ["running", "succeeded", "failed", "cancelled"];
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(super) struct ListQuery {
+    /// Only runs in this state.
+    #[param(value_type = Option<RunState>)]
     state: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub(super) struct RunList {
     runs: Vec<RunSummary>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct RunSummary {
     run_id: Uuid,
-    state: String,
+    /// Read as text, then turned into the enum by its `TryFrom<String>`.
+    #[sqlx(try_from = "String")]
+    state: RunState,
     created_at: String,
     finished_at: Option<String>,
     pipeline_version_id: Option<Uuid>,
@@ -48,6 +53,8 @@ struct RunSummary {
     /// From its jobs (every job of a run is in the same environment).
     compute_env: Option<String>,
     /// The datasets it read, by run input.
+    /// (Stored as JSON; described as the list it is.)
+    #[schema(value_type = Vec<RunDataset>)]
     datasets: JsonColumn<Vec<RunDataset>>,
     /// How many steps are in each state. A step's state is its job's
     /// (docs/UX.md §5.1), so these are the jobs' node counts summed by
@@ -57,14 +64,14 @@ struct RunSummary {
     steps: StepCounts,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 struct RunDataset {
     input: String,
     dataset_id: Uuid,
     name: String,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct StepCounts {
     total: i64,
     succeeded: i64,
@@ -74,6 +81,17 @@ struct StepCounts {
     failed: i64,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/runs",
+    tag = "runs",
+    params(ListQuery),
+    responses(
+        (status = 200, description = "Newest first, at most 100", body = RunList),
+        (status = 400, description = "An unknown `state`", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 pub(super) async fn list_runs(
     State(state): State<AppState>,
     _user: User,
@@ -87,12 +105,13 @@ pub(super) async fn list_runs(
         )
     })?;
     if let Some(wanted) = &query.state
-        && !RUN_STATES.contains(&wanted.as_str())
+        && wanted.parse::<RunState>().is_err()
     {
+        let states: Vec<&str> = RunState::ALL.iter().map(|state| state.as_str()).collect();
         return Err(ApiError::client(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            format!("`state` must be one of {}", RUN_STATES.join(", ")),
+            format!("`state` must be one of {}", states.join(", ")),
         ));
     }
 

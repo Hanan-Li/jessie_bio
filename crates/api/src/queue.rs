@@ -40,8 +40,10 @@ use protocol::lease::{
 };
 use protocol::result::{JobResult, JobStatus, TaskRecord, TaskStatus};
 use protocol::version::FormatVersion;
+use serde::Serialize;
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::agents::Agent;
@@ -64,7 +66,13 @@ fn retry_backoff_secs(attempt: i32) -> i32 {
 /// A job's state (DESIGN.md §6, "Job states"). Stored as text; this enum
 /// is how Rust code names the states, so a typo is a compile error rather
 /// than a query that silently matches nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+//
+// `Serialize` and `ToSchema` write it as the same snake_case text, so the
+// OpenAPI description lists the seven states and the UI's type is a union
+// of them rather than any string. (`//`, not `///`: doc comments become the
+// description's text.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum JobState {
     Blocked,
     Queued,
@@ -116,6 +124,70 @@ impl FromStr for JobState {
             "skipped" => JobState::Skipped,
             other => bail!("unknown job state `{other}`"),
         })
+    }
+}
+
+/// `String` → `JobState` for `#[sqlx(try_from = "String")]`: a row's text
+/// column read straight into the enum.
+impl TryFrom<String> for JobState {
+    type Error = anyhow::Error;
+
+    fn try_from(text: String) -> anyhow::Result<JobState> {
+        text.parse()
+    }
+}
+
+/// A run's state (DESIGN.md §6, "Run states"), stored as text like a job's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+impl RunState {
+    pub const ALL: [RunState; 4] = [
+        RunState::Running,
+        RunState::Succeeded,
+        RunState::Failed,
+        RunState::Cancelled,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RunState::Running => "running",
+            RunState::Succeeded => "succeeded",
+            RunState::Failed => "failed",
+            RunState::Cancelled => "cancelled",
+        }
+    }
+}
+
+impl fmt::Display for RunState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for RunState {
+    type Err = anyhow::Error;
+
+    /// The inverse of `as_str`, found by trying each state.
+    fn from_str(text: &str) -> anyhow::Result<RunState> {
+        RunState::ALL
+            .into_iter()
+            .find(|state| state.as_str() == text)
+            .ok_or_else(|| anyhow!("unknown run state `{text}`"))
+    }
+}
+
+impl TryFrom<String> for RunState {
+    type Error = anyhow::Error;
+
+    fn try_from(text: String) -> anyhow::Result<RunState> {
+        text.parse()
     }
 }
 

@@ -10,13 +10,14 @@ publish.workspace = true
 anyhow = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
-compiler = { path = "../compiler" }
-protocol = { path = "../protocol" }
+compiler = { path = "../compiler", features = ["openapi"] }
+protocol = { path = "../protocol", features = ["openapi"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+utoipa = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]

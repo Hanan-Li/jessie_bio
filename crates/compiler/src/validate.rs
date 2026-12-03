@@ -21,6 +21,7 @@ use crate::types::{SemanticType, can_connect};
 /// `tag = "code"` puts the variant's name in a `code` field beside its
 /// own fields (an "internally tagged" enum), which is why every variant
 /// has named fields: a bare `Cycle(String)` would have nowhere to go.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum ValidationError {

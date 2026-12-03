@@ -13,15 +13,21 @@ use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
+use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::error::ApiError;
+use crate::error::{ApiError, ErrorBody};
 use crate::users::User;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/compute-envs", get(list_compute_envs))
 }
+
+/// This module's part of the OpenAPI description (`crate::openapi`).
+#[derive(OpenApi)]
+#[openapi(paths(list_compute_envs))]
+pub(crate) struct Docs;
 
 /// An idle agent polls for work at least every 30 s (`agent serve`'s
 /// `POLL_MAX`), so one not seen for a minute has missed two polls. A busy
@@ -29,12 +35,12 @@ pub fn routes() -> Router<AppState> {
 /// lease counts as online too (UX §5.1).
 const ONLINE_WITHIN_SECS: i32 = 60;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct ComputeEnvList {
     compute_envs: Vec<ComputeEnvView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct ComputeEnvView {
     id: String,
     nextflow_version: String,
@@ -45,7 +51,7 @@ struct ComputeEnvView {
     agents: Vec<AgentView>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct AgentView {
     id: Uuid,
     name: String,
@@ -55,16 +61,16 @@ struct AgentView {
     /// What the agent reported on its last poll; `null` until it connects.
     agent_version: Option<String>,
     last_seen_at: Option<String>,
-    /// `online`, `offline` or `never_connected`. Decided here, with the
-    /// database's clock, so a browser with a wrong clock can't misreport
-    /// an agent.
-    status: String,
+    /// Decided here, with the database's clock, so a browser with a wrong
+    /// clock can't misreport an agent.
+    #[sqlx(try_from = "String")]
+    status: AgentStatus,
     /// The jobs it holds a lease on right now ("Busy" in the UI).
     #[sqlx(skip)]
     current_jobs: Vec<CurrentJob>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct CurrentJob {
     #[serde(skip)]
     agent_id: Uuid,
@@ -72,9 +78,43 @@ struct CurrentJob {
     run_id: Uuid,
 }
 
+/// Whether an agent is reachable (docs/UX.md §5.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum AgentStatus {
+    /// Polled within the last minute, or holds a live lease.
+    Online,
+    Offline,
+    /// Never polled since it was created.
+    NeverConnected,
+}
+
+/// From the `CASE` in the query below.
+impl TryFrom<String> for AgentStatus {
+    type Error = anyhow::Error;
+
+    fn try_from(text: String) -> anyhow::Result<AgentStatus> {
+        match text.as_str() {
+            "online" => Ok(AgentStatus::Online),
+            "offline" => Ok(AgentStatus::Offline),
+            "never_connected" => Ok(AgentStatus::NeverConnected),
+            other => anyhow::bail!("unknown agent status `{other}`"),
+        }
+    }
+}
+
 /// Three small queries and the nesting done in Rust, rather than one query
 /// building the JSON: the handful of environments and agents makes either
 /// fast, and this way each row has a plain Rust type.
+#[utoipa::path(
+    get,
+    path = "/api/compute-envs",
+    tag = "compute",
+    responses(
+        (status = 200, description = "Environments by id, each with its agents by name", body = ComputeEnvList),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn list_compute_envs(
     State(state): State<AppState>,
     _user: User,

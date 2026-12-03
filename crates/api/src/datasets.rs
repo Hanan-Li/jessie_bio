@@ -29,10 +29,12 @@ use axum::routing::get;
 use axum::{Json, Router};
 use protocol::digest::Digest;
 use serde::{Deserialize, Serialize};
+use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::error::ApiError;
+use crate::error::{ApiError, ErrorBody};
+use crate::queue::RunState;
 use crate::users::User;
 
 pub fn routes() -> Router<AppState> {
@@ -41,7 +43,12 @@ pub fn routes() -> Router<AppState> {
         .route("/api/datasets/{id}", get(dataset))
 }
 
-#[derive(Debug, Deserialize)]
+/// This module's part of the OpenAPI description (`crate::openapi`).
+#[derive(OpenApi)]
+#[openapi(paths(create_dataset, list_datasets, dataset))]
+pub(crate) struct Docs;
+
+#[derive(Debug, Deserialize, ToSchema)]
 struct NewDataset {
     name: String,
     location: Location,
@@ -50,18 +57,19 @@ struct NewDataset {
 
 /// Where the files are. Only "on this agent's disk" in P0c; S3 and other
 /// storage come later, as more fields or a tagged enum.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
+#[schema(as = NewDatasetLocation)]
 struct Location {
     agent_id: Uuid,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 struct NewSample {
     sample: String,
     files: Vec<NewFile>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 struct NewFile {
     uri: String,
     /// Parsed while reading the body: a malformed digest is refused before
@@ -70,11 +78,24 @@ struct NewFile {
     size: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = DatasetCreated)]
 struct Created {
     dataset_id: Uuid,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/datasets",
+    tag = "datasets",
+    request_body = NewDataset,
+    responses(
+        (status = 201, body = Created),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 422, description = "`invalid_dataset`: an unknown agent, no samples, or a repeated sample or file", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn create_dataset(
     State(state): State<AppState>,
     _user: User,
@@ -140,21 +161,21 @@ async fn create_dataset(
 /// compute environment that agent belongs to. Launch only accepts a
 /// dataset whose agent is in the run's environment, so the launch dialog
 /// needs `compute_env` to grey out the others.
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct LocationView {
     agent_id: Uuid,
     agent_name: String,
     compute_env: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct DatasetList {
     datasets: Vec<DatasetSummary>,
 }
 
 /// A row of the datasets list and the launch dialog's picker ("4 samples,
 /// 8 files").
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct DatasetSummary {
     id: Uuid,
     name: String,
@@ -171,6 +192,15 @@ struct DatasetSummary {
 
 /// Newest first. Registering refuses a dataset without files, so the
 /// inner join drops nothing.
+#[utoipa::path(
+    get,
+    path = "/api/datasets",
+    tag = "datasets",
+    responses(
+        (status = 200, description = "Newest first", body = DatasetList),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn list_datasets(
     State(state): State<AppState>,
     _user: User,
@@ -195,7 +225,7 @@ async fn list_datasets(
     Ok(Json(DatasetList { datasets }))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct DatasetView {
     id: Uuid,
     name: String,
@@ -208,25 +238,26 @@ struct DatasetView {
     runs: Vec<RunUse>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct SampleView {
     sample: String,
     files: Vec<FileView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct FileView {
     uri: String,
     digest: String,
     size: i64,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct RunUse {
     run_id: Uuid,
     /// Which run input the dataset fed: `fastqc_1__reads`.
     input: String,
-    state: String,
+    #[sqlx(try_from = "String")]
+    state: RunState,
     created_at: String,
     /// `null` for runs launched without a pipeline (only the queue's own
     /// tests do that).
@@ -234,6 +265,18 @@ struct RunUse {
     pipeline_version: Option<i32>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/datasets/{id}",
+    tag = "datasets",
+    params(("id" = Uuid, Path, description = "The dataset's id")),
+    responses(
+        (status = 200, body = DatasetView),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 404, description = "No such dataset", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn dataset(
     State(state): State<AppState>,
     _user: User,
