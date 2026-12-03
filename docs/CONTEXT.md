@@ -67,6 +67,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 
 - **Generated API types** (2026-12-03, UX §8 step 10 part 2, the last step of §8): the web's types come from the OpenAPI description. Being exact, they caught mistakes the hand-written ones hid (a test fixture missing a field the server always sends, code reading `paired` on any port type).
 
+- **`scripts/dev.sh` follow-ups** (2026-12-03): running it found two rough edges. Next 16's development check that every page can be shown instantly from a server-prerendered shell reported every signed-in page as an error, because the server has no token and `AuthGate` renders nothing there; `next.config.ts` now only checks pages that opt in (`instantInsights.validationLevel: "manual-warning"`). And deleting `.dev/` while keeping the database gave a second "Demo reads"; a demo dataset registered for a replacement agent is now named after it.
+
 ## Progress log
 
 Dates are when the work reached `main`.
