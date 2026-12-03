@@ -35,7 +35,7 @@ export function SignInForm() {
     try {
       await api("/api/pipelines", { token: candidate });
       signIn(candidate);
-      router.replace("/pipelines");
+      router.replace("/runs");
     } catch (failure) {
       setError(
         failure instanceof ApiError && failure.status === 401

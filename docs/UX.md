@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — Initial UX
 
-**Status:** Draft v1, being built (§8 steps 1-7 done, see §11) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
+**Status:** Draft v1, being built (§8 steps 1-8 done, see §11) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
 
 The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
 
@@ -170,7 +170,7 @@ Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 5. *(Done.)* API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` with agents.
 6. *(Done.)* Launch dialog, ending on a confirmation with the run id until the run page exists.
 7. *(Done.)* API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
-8. Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.
+8. *(Done.)* Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.
 9. Datasets and compute pages.
 10. OpenAPI and the generated client, replacing hand-written types (can move earlier once the endpoint count justifies it).
 
@@ -232,6 +232,15 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - The compute list refreshes every 15 s while the dialog is open, so "1 online" stays true.
 - It ends on "Run launched" with the run id, until the run page exists (step 8).
 
+**As built (step 8, runs).**
+- **Runs is home**: `/` and sign-in go to `/runs`. The list filters by state, shows each run's pill, "1 of 2 steps done" (with failures in red), its datasets, where it ran and when, and polls every 3 s while any run on it is running.
+- **The vocabulary of §5.1 is one pure module**, `web/lib/runs/states.ts`, tested: a running run with no step running is "Waiting for an agent" (outlined), a cancelled run whose jobs haven't stopped is "Stopping", a step's pill is its job's, failures and skips carry an icon so colour isn't the only signal. Finished runs say "took 5 s"; cancelled ones say "stopped after", because a cancelled run didn't take that long.
+- **Run page**: the saved graph read-only (React Flow without dragging or connecting, positions from the saved layout), each step showing its job's pill and wires animated into running steps; then one card per job (steps in one job run together), with its tasks and outputs. Outputs show the file name, with the full path and digest on hover. A job shows when it finished rather than how long it took, because a job's `created_at` is the launch, so any duration would include its time in the queue.
+- **Polling** uses TanStack Query's `refetchInterval` as a function, so it stops by itself once nothing on screen can change; a cancelled run keeps polling while its jobs are still stopping.
+- **Cancel** asks first ("Cancel this run?", focus on Keep running), since it can't be undone.
+- **Launch** now opens the new run's page instead of showing its id.
+- Checked in Chromium with a real `agent serve --stub`: the run page went from Waiting for an agent to Running to Succeeded on its own, with tasks and outputs; a second run cancelled from its page; the list and its filters; light and dark. Dark mode showed the run graph's zoom buttons as blank white boxes until it got React Flow's `colorMode="system"`, as the builder already had.
+
 **Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.
 
 ## 11. Implementation progress (where to pick up)
@@ -249,12 +258,13 @@ Written 2026-11-29, when David paused the build after step 6, so that it can be 
 | 5 | API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` (agent status decided by the server) | #40 |
 | 6 | Launch dialog: Run in the builder, where / inputs / review, server problems on the row they concern, ends on the run id | #41 |
 | 7 | API for runs: `jobs.nodes` recorded at launch (migration `0006`, backfilled), `RunView` with each job's steps and times and the pipeline, `GET /api/runs?state=` with step counts | #43 |
+| 8 | Runs list (home) and run page: state pills (§5.1), polling, read-only graph from the saved layout, tasks, outputs, cancel; launch opens the run page | this PR |
 
 What each step built, and why, is under "As built" in §10.
 
-**Next: step 8, the runs list and run page.** The API is ready (step 7): `GET /api/runs?state=` gives each run's pipeline, datasets and step counts (`total`, `succeeded`, `running`, `failed`; a running run with no step running is waiting for an agent), and `GET /api/runs/{id}` gives each job's `nodes`, which map the jobs onto the saved layout for the read-only graph. Poll with `refetchInterval` while a run is running, and make Runs the home page.
+**Next: step 9, the Datasets and Compute pages** (§4.6, §4.7). Their API exists (step 5); the pages replace the "coming soon" placeholders. A dataset page can list the runs that used it (`runs` in `GET /api/datasets/{id}`) and link to their run pages.
 
-**After that:** steps 9 and 10 as listed in §8. Not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
+**After that:** step 10 (OpenAPI and a generated client). Not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
 
 **Known rough edges, for later:**
 - Every `scripts/e2e.sh` run against a development database leaves a compute environment, agent and dataset named `e2e-…`, so the launch dialog lists many "No agent online" environments there. A cleanup flag on the script, or listing only environments with agents seen recently first, would help.
