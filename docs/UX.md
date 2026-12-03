@@ -267,7 +267,7 @@ Written 2026-11-29, when David paused the build after step 6, so that it can be 
 | 6 | Launch dialog: Run in the builder, where / inputs / review, server problems on the row they concern, ends on the run id | #41 |
 | 7 | API for runs: `jobs.nodes` recorded at launch (migration `0006`, backfilled), `RunView` with each job's steps and times and the pipeline, `GET /api/runs?state=` with step counts | #43 |
 | 8 | Runs list (home) and run page: state pills (§5.1), polling, read-only graph from the saved layout, tasks, outputs, cancel; launch opens the run page | #44 |
-| 9 | Datasets list and dataset page (samples, files, runs that used it), Compute page (environments, agents with §5.1 pills, current runs), Add dataset and Add agent dialogs with the setup command filled in | this PR |
+| 9 | Datasets list and dataset page (samples, files, runs that used it), Compute page (environments, agents with §5.1 pills, current runs), Add dataset and Add agent dialogs with the setup command filled in | #45 |
 
 What each step built, and why, is under "As built" in §10.
 
