@@ -248,7 +248,7 @@ Written 2026-11-29, when David paused the build after step 6, so that it can be 
 | 4 | Builder part 2: live validation, problems on steps, wires and in a drawer, inspector, save as new version, version picker | #39 |
 | 5 | API for launch: `GET /api/datasets`, `GET /api/datasets/{id}`, `GET /api/compute-envs` (agent status decided by the server) | #40 |
 | 6 | Launch dialog: Run in the builder, where / inputs / review, server problems on the row they concern, ends on the run id | #41 |
-| 7 | API for runs: `jobs.nodes` recorded at launch (migration `0006`, backfilled), `RunView` with each job's steps and times and the pipeline, `GET /api/runs?state=` with step counts | this PR |
+| 7 | API for runs: `jobs.nodes` recorded at launch (migration `0006`, backfilled), `RunView` with each job's steps and times and the pipeline, `GET /api/runs?state=` with step counts | #43 |
 
 What each step built, and why, is under "As built" in §10.
 
