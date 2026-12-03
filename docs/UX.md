@@ -171,7 +171,7 @@ Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 6. *(Done.)* Launch dialog, ending on a confirmation with the run id until the run page exists.
 7. *(Done.)* API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
 8. *(Done.)* Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.
-9. Datasets and compute pages.
+9. *(Done.)* Datasets and compute pages.
 10. OpenAPI and the generated client, replacing hand-written types (can move earlier once the endpoint count justifies it).
 
 Frontend tests: component tests for the state vocabulary and error mapping (pure functions), and one Playwright test in the end-to-end CI job: launch from the UI, watch the stub run reach Succeeded.
@@ -241,6 +241,14 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - **Launch** now opens the new run's page instead of showing its id.
 - Checked in Chromium with a real `agent serve --stub`: the run page went from Waiting for an agent to Running to Succeeded on its own, with tasks and outputs; a second run cancelled from its page; the list and its filters; light and dark. Dark mode showed the run graph's zoom buttons as blank white boxes until it got React Flow's `colorMode="system"`, as the builder already had.
 
+**As built (step 9, datasets and compute).**
+- **Datasets list** (`/datasets`): name, samples, files, size, which agent and environment hold it, when it was registered; newest first. **Dataset page** (`/datasets/{id}`): each sample with its files (name, size, a shortened digest; full path and digest on hover), and the runs that used it, one row per run listing the inputs it filled, linking to the run page.
+- **Add dataset** is a dialog that explains, in two sentences, that files stay on the machine that holds them, then fills in the `scripts/register-dataset.sh` command for a name and an agent picked from a list (the first online agent preselected) with a copy button. **Add agent**, per environment on the Compute page, does the same for `api create-agent` and `agent serve`. Both commands are built by `web/lib/setup-commands.ts`, which quotes names for the shell (`'Jo'\''s reads'`) and has tests.
+- **Compute** (`/compute`): one section per environment with its Nextflow version, time limit ("runs stopped after 1 h") and "1 online", and a table of agents: the §5.1 pill, what each is running (links to the runs), version, last seen. Environments with an agent online come first, then those with agents, then empty ones (`envsByReadiness`), so the place a person can run in is at the top even when a development database holds many `e2e-…` environments. The agents' tables have fixed column widths so the sections line up.
+- **Agent pill** (`agentPill` in `web/lib/runs/states.ts`): Busy (green) when online and holding a job, Online (green outline: idle, waiting for work, like the other outlined pills), Offline (grey), Never connected (grey outline).
+- The "coming soon" placeholder is gone, since every sidebar page now exists.
+- Checked in Chromium against the API with a launched run leased by a real agent token: the agent Busy with links to its runs, offline and never-connected e2e agents, both dialogs with a quoted name, the dataset page with its runs, a missing dataset's message; light and dark. The first look had the busy environment last (alphabetically after the `e2e-…` ones) and each section's columns at different widths, which led to the readiness order and fixed columns.
+
 **Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.
 
 ## 11. Implementation progress (where to pick up)
@@ -259,15 +267,17 @@ Written 2026-11-29, when David paused the build after step 6, so that it can be 
 | 6 | Launch dialog: Run in the builder, where / inputs / review, server problems on the row they concern, ends on the run id | #41 |
 | 7 | API for runs: `jobs.nodes` recorded at launch (migration `0006`, backfilled), `RunView` with each job's steps and times and the pipeline, `GET /api/runs?state=` with step counts | #43 |
 | 8 | Runs list (home) and run page: state pills (§5.1), polling, read-only graph from the saved layout, tasks, outputs, cancel; launch opens the run page | #44 |
+| 9 | Datasets list and dataset page (samples, files, runs that used it), Compute page (environments, agents with §5.1 pills, current runs), Add dataset and Add agent dialogs with the setup command filled in | this PR |
 
 What each step built, and why, is under "As built" in §10.
 
-**Next: step 9, the Datasets and Compute pages** (§4.6, §4.7). Their API exists (step 5); the pages replace the "coming soon" placeholders. A dataset page can list the runs that used it (`runs` in `GET /api/datasets/{id}`) and link to their run pages.
+**Next: step 10, OpenAPI and a generated client** (§9, §10): utoipa on the API's view structs, and TypeScript types generated from it in place of the hand-written `web/lib/api/types.ts`, so a renamed field fails the type check instead of showing blank.
 
-**After that:** step 10 (OpenAPI and a generated client). Not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
+**After that:** not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
 
 **Known rough edges, for later:**
-- Every `scripts/e2e.sh` run against a development database leaves a compute environment, agent and dataset named `e2e-…`, so the launch dialog lists many "No agent online" environments there. A cleanup flag on the script, or listing only environments with agents seen recently first, would help.
+- Every `scripts/e2e.sh` run against a development database leaves a compute environment, agent and dataset named `e2e-…`, so the launch dialog lists many "No agent online" environments there. The Compute page lists environments with an agent online first (step 9); a cleanup flag on the script, and the same order in the launch dialog, would help further.
+- The dataset page has no **Run with this dataset** (§4.6): the launch dialog starts from a pipeline version, so it needs a pipeline picker first.
 - The datasets list has no per-sample file counts, so the dialog can't warn about single-end files for a paired input before launch; the server refuses it and the dialog shows why on the row. Adding counts to `GET /api/datasets` would allow an earlier warning.
 - An agent's `last_seen_at` only moves on lease polls; a busy agent counts as online because it holds a live lease (§5.1), which `GET /api/compute-envs` checks.
 

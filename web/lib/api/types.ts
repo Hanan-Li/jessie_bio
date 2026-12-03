@@ -115,6 +115,29 @@ export type DatasetSummary = {
 
 export type DatasetList = { datasets: DatasetSummary[] };
 
+/** A file of a sample, as registered: where it is on the agent's disk. */
+export type DatasetFile = { uri: string; digest: string; size: number };
+
+/** A run that used the dataset, and as which run input. */
+export type DatasetRunUse = {
+  run_id: string;
+  input: string;
+  state: RunState;
+  created_at: string;
+  pipeline_name: string | null;
+  pipeline_version: number | null;
+};
+
+/** `GET /api/datasets/{id}`. Runs newest first. */
+export type DatasetView = {
+  id: string;
+  name: string;
+  location: DatasetLocation;
+  created_at: string;
+  samples: { sample: string; files: DatasetFile[] }[];
+  runs: DatasetRunUse[];
+};
+
 /** `online`: polled in the last minute or running a job (decided by the server). */
 export type AgentStatus = "online" | "offline" | "never_connected";
 

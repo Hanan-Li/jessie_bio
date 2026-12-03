@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { JobView, RunSummary } from "@/lib/api/types";
 
 import {
+  agentPill,
   duration,
   elapsed,
   fileName,
@@ -10,6 +11,7 @@ import {
   runPill,
   runPillOfSummary,
   runTitle,
+  spanInWords,
   stepPill,
   stepProgress,
   taskPill,
@@ -141,5 +143,36 @@ describe("fileName", () => {
   it("keeps the last part of a path", () => {
     expect(fileName("/work/jobs/1/results/gut_fastqc.html")).toBe("gut_fastqc.html");
     expect(fileName("plain.txt")).toBe("plain.txt");
+  });
+});
+
+describe("agentPill", () => {
+  const job = { job_id: "j", run_id: "r" };
+  it("says Busy for an online agent holding a job, Online otherwise", () => {
+    expect(agentPill({ status: "online", current_jobs: [job] })).toEqual({
+      label: "Busy",
+      tone: "green",
+    });
+    expect(agentPill({ status: "online", current_jobs: [] })).toEqual({
+      label: "Online",
+      tone: "green",
+      outline: true,
+    });
+  });
+  it("tells an agent that went away from one that never came", () => {
+    expect(agentPill({ status: "offline", current_jobs: [] }).label).toBe("Offline");
+    expect(agentPill({ status: "never_connected", current_jobs: [] })).toEqual({
+      label: "Never connected",
+      tone: "grey",
+      outline: true,
+    });
+  });
+});
+
+describe("spanInWords", () => {
+  it("says a time limit as people do", () => {
+    expect(spanInWords(3600)).toBe("1 h");
+    expect(spanInWords(5400)).toBe("1 h 30 min");
+    expect(spanInWords(-3)).toBe("0 s");
   });
 });
