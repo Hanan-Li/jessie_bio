@@ -2259,6 +2259,14 @@
         ],
         "description": "What kind of data flows through a port: a format plus its qualifiers.\n\nIn JSON the `format` field picks the variant and any qualifiers sit\nbeside it: `{\"format\": \"fastq\", \"paired\": true}`.\n\nFormats are added whenever a node with a new kind of data arrives, so an\nunrecognised format reads as `Unknown` instead of failing (otherwise\nevery new format would force an agent upgrade). `Unknown` only ever\ncomes from reading a newer document: the node library rejects it in\nspecs, and `can_connect` never connects it."
       },
+      "SpecClass": {
+        "type": "string",
+        "description": "Analysis steps can be drawn and saved, but not launched yet (no agent\nruns them), so the UI can say so early.",
+        "enum": [
+          "batch",
+          "analysis"
+        ]
+      },
       "SpecList": {
         "type": "object",
         "required": [
@@ -2346,8 +2354,7 @@
         ],
         "properties": {
           "class": {
-            "type": "string",
-            "description": "`batch` or `analysis`. Analysis steps can be drawn and saved, but\nnot launched yet (no agent runs them), so the UI can say so early."
+            "$ref": "#/components/schemas/SpecClass"
           },
           "id": {
             "type": "string"

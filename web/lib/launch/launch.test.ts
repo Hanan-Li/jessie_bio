@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { AgentView, ComputeEnvView, DatasetSummary } from "@/lib/api/types";
+import type {
+  AgentView,
+  ComputeEnvView,
+  DatasetSummary,
+  LaunchProblemDetail,
+  RunInput,
+} from "@/lib/api/types";
 
 import {
   agentsInWords,
@@ -39,12 +45,12 @@ const reads: DatasetSummary = {
   created_at: "",
 };
 
-const input = {
+const input: RunInput = {
   name: "fastqc_1__reads",
   node: "fastqc_1",
   port: "reads",
   type: { format: "fastq", paired: true },
-  cardinality: "per_sample" as const,
+  cardinality: "per_sample",
 };
 
 describe("environments", () => {
@@ -139,12 +145,18 @@ describe("launch", () => {
         code: "dataset_elsewhere",
         message: "…",
         input: "fastqc_1__reads",
+        dataset: "d1",
         dataset_env: "cluster",
         compute_env: "laptop",
       },
       { code: "unknown_input", message: "`x` is not an input of this pipeline", input: "x" },
       { code: "inputs_on_different_agents", message: "…", job: 0 },
-      { code: "something_new", message: "A problem this UI doesn't know yet" },
+      // A code added to the API after this UI was built: not in the
+      // generated types, so it takes a cast to write here.
+      {
+        code: "something_new",
+        message: "A problem this UI doesn't know yet",
+      } as unknown as LaunchProblemDetail,
     ]);
     expect(byInput).toEqual({
       fastqc_1__reads: [
