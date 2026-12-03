@@ -7,10 +7,8 @@ import type {
   ComputeEnvView,
   DatasetSummary,
   LaunchProblemDetail,
-  PipelineVersionView,
+  RunInput,
 } from "@/lib/api/types";
-
-export type RunInput = PipelineVersionView["run_inputs"][number];
 
 /** "1 online", "No agent online", "No agents yet". */
 export function agentsInWords(env: ComputeEnvView): string {
@@ -87,7 +85,9 @@ export function launchProblems(details: LaunchProblemDetail[]): {
   const general: string[] = [];
   for (const detail of details) {
     const words = problemInWords(detail);
-    if (detail.input && detail.code !== "unknown_input") {
+    // `"input" in detail` narrows the union to the problems that name an
+    // input; an unknown input has no row to show it on.
+    if ("input" in detail && detail.code !== "unknown_input") {
       (byInput[detail.input] ??= []).push(words);
     } else {
       general.push(words);
@@ -96,29 +96,32 @@ export function launchProblems(details: LaunchProblemDetail[]): {
   return { byInput, general };
 }
 
+/**
+ * Each `case` narrows `detail` to that problem's own fields, so
+ * `detail.expected` only type-checks where the server sends it.
+ */
 function problemInWords(detail: LaunchProblemDetail): string {
-  const field = (name: string) => String(detail[name] ?? "");
   switch (detail.code) {
     case "missing_input":
       return "Choose a dataset.";
     case "unknown_dataset":
       return "That dataset no longer exists. Choose another.";
     case "dataset_elsewhere":
-      return `This dataset is in ${field("dataset_env")}, not ${field("compute_env")}.`;
-    case "wrong_file_count": {
-      const expected = Number(detail.expected);
+      return `This dataset is in ${detail.dataset_env}, not ${detail.compute_env}.`;
+    case "wrong_file_count":
       return (
-        `Sample ${field("sample")} has ${plural(Number(detail.found), "file")}, but this ` +
-        `input takes ${expected === 1 ? "1 file" : `${expected} files`} per sample (${field("ty")}).`
+        `Sample ${detail.sample} has ${plural(detail.found, "file")}, but this ` +
+        `input takes ${detail.expected === 1 ? "1 file" : `${detail.expected} files`} per sample (${detail.ty}).`
       );
-    }
     case "inputs_on_different_agents":
       return "Some inputs are on different agents, and one step needs them together. Register them on one agent.";
     case "unknown_compute_env":
       return "That compute environment no longer exists. Choose another.";
     case "analysis_not_supported":
-      return `${field("node")} can't run yet: analysis steps aren't supported.`;
+      return `${detail.node} can't run yet: analysis steps aren't supported.`;
     default:
+      // The server's own words for anything else (`unknown_input`, or a
+      // problem added after this UI was built).
       return detail.message;
   }
 }

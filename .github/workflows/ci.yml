@@ -120,6 +120,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       # `npm ci` installs exactly what package-lock.json says.
       - run: npm ci
+      # The generated API types must match the API's checked-in OpenAPI
+      # description (crates/api/openapi.json, itself checked by the rust
+      # job): run `npm run generate` after changing it.
+      - run: npm run generate && git diff --exit-code lib/api/schema.d.ts
       - run: npm run format:check
       - run: npm run lint
       # Generates the route types (`LayoutProps`, …) that `next build` and

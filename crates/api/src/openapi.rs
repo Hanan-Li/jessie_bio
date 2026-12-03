@@ -148,8 +148,8 @@ mod tests {
         let checked_in = std::fs::read_to_string(&path).unwrap_or_default();
         assert!(
             current == checked_in,
-            "crates/api/openapi.json is stale: run `UPDATE_EXPECTED=1 cargo test -p api` \
-             and review the diff"
+            "crates/api/openapi.json is stale: run `UPDATE_EXPECTED=1 cargo test -p api`, \
+             review the diff, then `npm run generate` in web/"
         );
     }
 

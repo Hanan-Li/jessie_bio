@@ -172,7 +172,7 @@ Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 7. *(Done.)* API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
 8. *(Done.)* Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.
 9. *(Done.)* Datasets and compute pages.
-10. OpenAPI and the generated client, replacing hand-written types, in two PRs: *(done)* the API describes itself (utoipa, `crates/api/openapi.json`, `GET /api/openapi.json`); then the web's types are generated from it.
+10. OpenAPI and the generated client, replacing hand-written types, *(Done)* in two PRs: the API describes itself (utoipa, `crates/api/openapi.json`, `GET /api/openapi.json`), and the web's types are generated from it.
 
 Frontend tests: component tests for the state vocabulary and error mapping (pure functions), and one Playwright test in the end-to-end CI job: launch from the UI, watch the stub run reach Succeeded.
 
@@ -256,6 +256,11 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - Every field of a response is marked required (present, maybe `null`), since the API always writes them all; utoipa's default would make each `Option` field `field?: T | null` in TypeScript. Request bodies keep optional fields optional.
 - The description is checked in as `crates/api/openapi.json` and a test fails when it is stale (`UPDATE_EXPECTED=1 cargo test -p api` rewrites it, like the compiler's golden files), so a response change shows up in review. It's also served at `GET /api/openapi.json`, without a token.
 
+**As built (step 10, part 2: generated types).**
+- `npm run generate` runs openapi-typescript on `crates/api/openapi.json` and writes `web/lib/api/schema.d.ts` (checked in). `web/lib/api/types.ts` only gives the generated schemas the names the app uses (`RunView`, `NodeSpec`, …), so no shape is typed by hand any more. CI regenerates the file and fails if it differs.
+- The chain, end to end: rename a Rust field and the API's description test fails; regenerate both and `npm run typecheck` lists every web file that used the old name. Tried with `DatasetSummary.total_size`: four errors, in the datasets list, the launch rules and their tests.
+- The generated types are stricter than the hand-written ones were, which caught real mistakes: a port type is now a union with one shape per format (`paired` exists only on FASTQ), so `typeInWords` checks the format first; a launch problem's fields depend on its `code`, so `problemInWords` reads them after a `switch` narrows the type, without string lookups; and a test's `dataset_elsewhere` problem lacked the `dataset` field the server always sends. A node spec's `class` became an enum in the API for the same reason.
+
 **Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.
 
 ## 11. Implementation progress (where to pick up)
@@ -275,10 +280,11 @@ Written 2026-11-29, when David paused the build after step 6, so that it can be 
 | 7 | API for runs: `jobs.nodes` recorded at launch (migration `0006`, backfilled), `RunView` with each job's steps and times and the pipeline, `GET /api/runs?state=` with step counts | #43 |
 | 8 | Runs list (home) and run page: state pills (§5.1), polling, read-only graph from the saved layout, tasks, outputs, cancel; launch opens the run page | #44 |
 | 9 | Datasets list and dataset page (samples, files, runs that used it), Compute page (environments, agents with §5.1 pills, current runs), Add dataset and Add agent dialogs with the setup command filled in | #45 |
+| 10 | OpenAPI: the API describes its UI endpoints (utoipa, checked in and tested), and the web's types are generated from it (openapi-typescript) | #47, this PR |
 
 What each step built, and why, is under "As built" in §10.
 
-**Next: step 10, part 2** (§9, §10): TypeScript types generated from `crates/api/openapi.json` (openapi-typescript) in place of the hand-written `web/lib/api/types.ts`, so a renamed field fails the type check instead of showing blank. Part 1, the description itself, is done.
+**§8 is done.** Next is up to David: the known rough edges below, the Playwright test in CI, or the next slice of the product (run logs and result downloads, DESIGN.md §4.3).
 
 **After that:** not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
 

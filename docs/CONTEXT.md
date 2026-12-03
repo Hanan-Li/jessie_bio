@@ -65,6 +65,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 
 - **OpenAPI description** (2026-12-03, UX §8 step 10 part 1): the frontend's types were hand-written copies of the Rust structs, which nothing checked. utoipa derives a description from the structs and handlers; it is checked in and tested like a golden file, and the web will generate its types from it. Chosen over `ts-rs` (TypeScript straight from the structs), which is simpler but doesn't describe endpoints, because the AI assistant and other clients will want those. Making the description exact turned the string states into Rust enums.
 
+- **Generated API types** (2026-12-03, UX §8 step 10 part 2, the last step of §8): the web's types come from the OpenAPI description. Being exact, they caught mistakes the hand-written ones hid (a test fixture missing a field the server always sends, code reading `paired` on any port type).
+
 ## Progress log
 
 Dates are when the work reached `main`.
@@ -78,7 +80,7 @@ Dates are when the work reached `main`.
 - 2026-11-26: P0c PR 5, `agent serve`, in three parts: the blob cache and writing a lease to disk (#24), the HTTP client (#25), and the serve loop with heartbeats and results (#26). DESIGN.md §8.4, the trust and threat model, from the architecture review (#27).
 - 2026-11-28: review quick fixes: a 64 MiB limit on result bodies (#30) and an advisory lock around node library sync (#31). P0c PR 6, the end-to-end test in CI (`scripts/e2e.sh`); P0c is done.
 - 2026-11-28 to 2026-11-29: the web UI design (#32) and the AI assistant design (#35); `web/` skeleton (#36, #37); builder part 1 (#38) and part 2 (#39); the API for launch (#40) and the launch dialog (#41).
-- 2026-12-03: the API for runs (#43); the runs list and run page (#44); the Datasets and Compute pages (#45); `scripts/dev.sh` (#46); the OpenAPI description.
+- 2026-12-03: the API for runs (#43); the runs list and run page (#44); the Datasets and Compute pages (#45); `scripts/dev.sh` (#46); the OpenAPI description (#47) and the generated web types; UX §8 done.
 
 ## Honest market assessment (2026-09-27)
 

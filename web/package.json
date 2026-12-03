@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "generate": "openapi-typescript ../crates/api/openapi.json -o lib/api/schema.d.ts && prettier --write lib/api/schema.d.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.4",
@@ -39,6 +40,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "jsdom": "31.0.1",
+    "openapi-typescript": "7.13.0",
     "prettier": "3.10.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5",

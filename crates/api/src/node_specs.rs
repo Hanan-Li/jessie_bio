@@ -48,11 +48,18 @@ struct SpecList {
 struct SpecView {
     id: String,
     version: String,
-    /// `batch` or `analysis`. Analysis steps can be drawn and saved, but
-    /// not launched yet (no agent runs them), so the UI can say so early.
-    class: &'static str,
+    class: SpecClass,
     inputs: Vec<PortView>,
     outputs: Vec<OutputView>,
+}
+
+/// Analysis steps can be drawn and saved, but not launched yet (no agent
+/// runs them), so the UI can say so early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum SpecClass {
+    Batch,
+    Analysis,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -115,9 +122,9 @@ fn palette(registry: &SpecRegistry) -> SpecList {
             id: spec.id.clone(),
             version: spec.version.clone(),
             class: if spec.is_analysis() {
-                "analysis"
+                SpecClass::Analysis
             } else {
-                "batch"
+                SpecClass::Batch
             },
             inputs: spec.inputs.iter().map(port_view).collect(),
             outputs: spec
@@ -231,7 +238,7 @@ mod tests {
                 .map(|port| port.spec.as_str())
                 .collect()
         };
-        assert_eq!(list.specs[0].class, "analysis");
+        assert_eq!(list.specs[0].class, SpecClass::Analysis);
         assert_eq!(targets(0), ["needs_any"], "unsorted BAM");
         assert_eq!(targets(1), ["needs_any", "needs_sorted"], "sorted BAM");
     }

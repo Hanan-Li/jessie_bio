@@ -32,10 +32,10 @@ import type {
   LaunchRequest,
   Launched,
   PipelineVersionView,
+  RunInput,
 } from "@/lib/api/types";
 import { typeInWords } from "@/lib/builder/words";
 import {
-  type RunInput,
   agentsInWords,
   datasetInWords,
   datasetUnavailable,

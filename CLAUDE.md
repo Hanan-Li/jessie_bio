@@ -41,7 +41,7 @@ P0 is built inside-out:
 - Run `nextflow lint nodes/` after changing any Nextflow module (Nextflow 26.10.5, Java 17; CI pins the same version).
 - Run `scripts/stub-run.sh` after changing codegen or a module: it compiles the test canvas, lints the generated project and stub-runs it (no containers).
 - Run `scripts/e2e.sh` (needs `DATABASE_URL` and Nextflow) after changing the API, the queue or `agent serve`: it launches a run through the API and has `agent serve` stub-run it.
-- After changing a UI endpoint's request or response, regenerate the API's OpenAPI description with `UPDATE_EXPECTED=1 cargo test -p api` (`crates/api/openapi.json`; a test fails while it is stale) and review the diff.
+- After changing a UI endpoint's request or response, regenerate the API's OpenAPI description with `UPDATE_EXPECTED=1 cargo test -p api` (`crates/api/openapi.json`; a test fails while it is stale), review the diff, then run `npm run generate` in `web/` for the TypeScript types (`web/lib/api/schema.d.ts`; CI fails while it is stale) and fix what `npm run typecheck` reports.
 - Compiler output is tested with golden files: expected output is checked into `crates/compiler/testdata/expected/` and diffed in tests. After an intended change, regenerate with `UPDATE_EXPECTED=1 cargo test` and review the diff.
 - Check that a new test can fail: break the code it guards, confirm the test fails, restore.
 - Verify behaviour against real tools (Nextflow, Docker, `sha256sum`) when a claim depends on them, not just unit tests.

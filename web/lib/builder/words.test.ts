@@ -14,8 +14,8 @@ describe("typeInWords", () => {
     expect(typeInWords({ format: "qc_report" }, "per_dataset")).toBe("QC report, one per dataset");
   });
 
-  it("falls back for formats it doesn't know", () => {
-    expect(typeInWords({ format: "variant_calls" })).toBe("variant calls");
-    expect(portColour({ format: "variant_calls" })).toBe("bg-slate-500!");
+  it("falls back for formats it has no words or colour for", () => {
+    expect(typeInWords({ format: "count_matrix" })).toBe("count matrix");
+    expect(portColour({ format: "count_matrix" })).toBe("bg-slate-500!");
   });
 });

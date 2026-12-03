@@ -80,6 +80,7 @@ scripts/e2e.sh           # API + agent serve + a launched run, stub-run (needs D
 cd web                   # the web UI
 npm ci                   # once, and after package-lock.json changes
 npm run format:check     # Prettier (npm run format fixes it)
+npm run generate         # the API's TypeScript types, from crates/api/openapi.json
 npm run lint && npm run typecheck && npm test && npm run build
 ```
 

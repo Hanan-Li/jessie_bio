@@ -18,9 +18,13 @@ export function formatName(type: SemanticType): string {
 
 export function typeInWords(type: SemanticType, cardinality?: Cardinality): string {
   const parts = [formatName(type)];
-  if (type.paired !== undefined) parts.push(type.paired ? "paired" : "single-end");
-  if (type.sorted) parts.push("sorted");
-  if (type.indexed) parts.push("indexed");
+  // The type is a union, one shape per format: checking `format` narrows
+  // it, so `paired` is only read where it exists.
+  if (type.format === "fastq") parts.push(type.paired ? "paired" : "single-end");
+  if (type.format === "bam") {
+    if (type.sorted) parts.push("sorted");
+    if (type.indexed) parts.push("indexed");
+  }
   if (cardinality) parts.push(cardinality === "per_sample" ? "one per sample" : "one per dataset");
   return parts.join(", ");
 }
