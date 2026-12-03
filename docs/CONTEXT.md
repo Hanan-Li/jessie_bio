@@ -61,6 +61,8 @@ Background from the design and build conversations (2026-09-14 to 2026-11-11) th
 
 - **Datasets and Compute pages, as built** (2026-12-03, UX §8 step 9): the last pages behind the sidebar. Registering a dataset and creating an agent stay command-line steps (one runs where the files are, the other hands out a token), so their dialogs explain why and fill in the command rather than pretending to do it. Checked in Chromium with a run leased by a real agent token; the check reordered the Compute page so environments with an agent online come first.
 
+- **One command to run it locally** (2026-12-03, `scripts/dev.sh`): David wanted to start, run and test the platform on his own machine. The script starts the database, API, agent and web UI, and seeds a demo environment, agent, pipeline and dataset once, keeping the agent's token in `.dev/` because it is printed only at creation. Testing it found two traps: a leftover API on the port answered the new one's health check (so it now refuses to start if 8470 or 3000 is taken), and stopping `npm` left Next's server running (so each service runs in its own process group and the whole group is stopped).
+
 ## Progress log
 
 Dates are when the work reached `main`.
@@ -74,7 +76,7 @@ Dates are when the work reached `main`.
 - 2026-11-26: P0c PR 5, `agent serve`, in three parts: the blob cache and writing a lease to disk (#24), the HTTP client (#25), and the serve loop with heartbeats and results (#26). DESIGN.md §8.4, the trust and threat model, from the architecture review (#27).
 - 2026-11-28: review quick fixes: a 64 MiB limit on result bodies (#30) and an advisory lock around node library sync (#31). P0c PR 6, the end-to-end test in CI (`scripts/e2e.sh`); P0c is done.
 - 2026-11-28 to 2026-11-29: the web UI design (#32) and the AI assistant design (#35); `web/` skeleton (#36, #37); builder part 1 (#38) and part 2 (#39); the API for launch (#40) and the launch dialog (#41).
-- 2026-12-03: the API for runs (#43); the runs list and run page (#44); the Datasets and Compute pages.
+- 2026-12-03: the API for runs (#43); the runs list and run page (#44); the Datasets and Compute pages (#45); `scripts/dev.sh`.
 
 ## Honest market assessment (2026-09-27)
 

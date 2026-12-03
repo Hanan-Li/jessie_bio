@@ -8,6 +8,23 @@ Current stage: P0a (the compiler) and P0b (the agent in local mode) are done;
 P0c, the control plane, is built and tested end to end in CI
 (DESIGN.md §4.3 lists the build order).
 
+## Try it on your machine
+
+With the requirements below installed, one command starts everything: the
+development database, the API, an agent and the web UI.
+
+```bash
+scripts/dev.sh            # stub runs: no containers, a run takes seconds
+scripts/dev.sh --real     # real runs: FastQC and MultiQC in their containers
+```
+
+It prints a development token: open http://localhost:3000 and sign in with
+it. The first time, it also creates a compute environment `local` with an
+agent `this-machine`, a demo pipeline and a small demo dataset, so you can go
+straight to Pipelines → "Demo: FastQC and MultiQC" → Run. Ctrl-C stops
+everything; the next start reuses what's there. Its tokens, demo reads, the
+agent's work directory and the logs are in `.dev/` (git-ignored).
+
 ## Layout
 
 ```
@@ -18,7 +35,8 @@ crates/protocol/   formats shared by compiler, agent and API: job interfaces, ma
                    digests, job results, port types
 web/               the web UI: Next.js + TypeScript (docs/UX.md); talks to the API via /api
 nodes/             the node library: one directory per node version (spec, module, provenance)
-scripts/           stub-run.sh: compile the test canvas, lint it, stub-run it with the agent
+scripts/           dev.sh: run everything locally (database, API, agent, web UI) with demo data
+                   stub-run.sh: compile the test canvas, lint it, stub-run it with the agent
                    dev-db.sh: start the development Postgres in Docker
                    register-dataset.sh: hash files and register them as a dataset with the API
                    e2e.sh: the end-to-end test: API, agent serve, a launched run, its digests
