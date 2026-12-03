@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 /// every new format would force an agent upgrade). `Unknown` only ever
 /// comes from reading a newer document: the node library rejects it in
 /// specs, and `can_connect` never connects it.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "format", rename_all = "snake_case")]
 pub enum SemanticType {
@@ -44,6 +45,7 @@ pub enum SemanticType {
 ///
 /// A `PerSample` output feeding a `PerDataset` input is a gather: the
 /// compiler emits `.collect()` on that edge.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cardinality {

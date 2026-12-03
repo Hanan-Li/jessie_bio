@@ -12,6 +12,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
+use utoipa::ToSchema;
 
 #[derive(Debug)]
 pub struct ApiError {
@@ -140,25 +141,31 @@ impl From<anyhow::Error> for ApiError {
     }
 }
 
-#[derive(Serialize)]
-struct Body<'a> {
-    error: Inner<'a>,
+/// The body of every error response, in the OpenAPI description too.
+#[derive(Serialize, ToSchema)]
+pub struct ErrorBody {
+    error: ErrorInner,
 }
 
-#[derive(Serialize)]
-struct Inner<'a> {
-    code: &'a str,
-    message: &'a str,
-    details: &'a Option<serde_json::Value>,
+#[derive(Serialize, ToSchema)]
+struct ErrorInner {
+    /// Stable and machine-readable, e.g. `not_found`, `invalid_pipeline`.
+    code: &'static str,
+    /// For people; may change wording at any time.
+    message: String,
+    /// Structured extras: every problem of a `422`, for example.
+    details: Option<serde_json::Value>,
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let body = Body {
-            error: Inner {
+        // `self` is owned here, so its fields move into the body: no
+        // copies, and no borrowed fields with lifetimes to name.
+        let body = ErrorBody {
+            error: ErrorInner {
                 code: self.code,
-                message: &self.message,
-                details: &self.details,
+                message: self.message,
+                details: self.details,
             },
         };
         (self.status, Json(body)).into_response()

@@ -168,6 +168,23 @@ impl<'de> Deserialize<'de> for Digest {
     }
 }
 
+/// In an OpenAPI description a digest is a string, written by hand
+/// because `Serialize` is: `ToSchema` can't be derived from a type whose
+/// JSON differs from its fields.
+#[cfg(feature = "openapi")]
+impl utoipa::PartialSchema for Digest {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        utoipa::openapi::ObjectBuilder::new()
+            .schema_type(utoipa::openapi::schema::Type::String)
+            .description(Some("`<algorithm>:<hex>`, e.g. `sha256:ba78…`"))
+            .pattern(Some("^sha256:[0-9a-f]{64}$"))
+            .into()
+    }
+}
+
+#[cfg(feature = "openapi")]
+impl utoipa::ToSchema for Digest {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

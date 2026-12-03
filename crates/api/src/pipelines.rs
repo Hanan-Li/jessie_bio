@@ -35,10 +35,11 @@ use protocol::job::{InputSource, JobInput};
 use protocol::types::{Cardinality, SemanticType};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json as JsonColumn;
+use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::error::ApiError;
+use crate::error::{ApiError, ErrorBody};
 use crate::users::User;
 
 pub fn routes() -> Router<AppState> {
@@ -50,19 +51,45 @@ pub fn routes() -> Router<AppState> {
         .route("/api/pipeline-versions/{id}", get(pipeline_version))
 }
 
+/// This module's part of the OpenAPI description (`crate::openapi`).
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        validate_canvas,
+        create_pipeline,
+        list_pipelines,
+        pipeline,
+        pipeline_version
+    ),
+    components(schemas(ValidationError))
+)]
+pub(crate) struct Docs;
+
 /// `canvas` is typed: a body that isn't canvas-shaped (a misspelled
 /// field, a missing `edges`) is refused while parsing, as
 /// `invalid_request`, before validation even starts.
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 struct ValidateRequest {
     canvas: Canvas,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 struct Valid {
     valid: bool,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/validate",
+    tag = "pipelines",
+    request_body = ValidateRequest,
+    responses(
+        (status = 200, description = "The canvas is valid", body = Valid),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 422, description = "`invalid_pipeline`: every problem in `details`, each a `ValidationError` plus a `message`", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn validate_canvas(
     State(state): State<AppState>,
     _user: User,
@@ -119,27 +146,42 @@ type Layout = BTreeMap<String, Position>;
 
 /// React Flow's coordinates: pixels from the canvas origin, fractions
 /// allowed.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
 struct Position {
     x: f64,
     y: f64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 struct CreatePipeline {
     name: String,
     canvas: Canvas,
     #[serde(default)]
+    // utoipa can't see through a type alias, so the schema names the type.
+    #[schema(value_type = Option<BTreeMap<String, Position>>)]
     layout: Option<Layout>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
+#[schema(as = PipelineCreated)]
 struct Created {
     pipeline_id: Uuid,
     pipeline_version_id: Uuid,
     version: i32,
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/pipelines",
+    tag = "pipelines",
+    request_body = CreatePipeline,
+    responses(
+        (status = 201, description = "Saved as a new version", body = Created),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 422, description = "`invalid_pipeline` (as for validate) or `invalid_name`", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn create_pipeline(
     State(state): State<AppState>,
     _user: User,
@@ -208,14 +250,14 @@ async fn create_pipeline(
 // ---------------------------------------------------------------------------
 // Reading back
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct PipelineList {
     pipelines: Vec<PipelineSummary>,
 }
 
 /// A row of the pipelines list (UX §4.4): enough to open the latest
 /// version without another request.
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct PipelineSummary {
     id: Uuid,
     name: String,
@@ -228,6 +270,15 @@ struct PipelineSummary {
 /// Most recently saved first. Every stored pipeline has at least one
 /// version (both are written in one transaction), so the inner join drops
 /// nothing.
+#[utoipa::path(
+    get,
+    path = "/api/pipelines",
+    tag = "pipelines",
+    responses(
+        (status = 200, description = "Most recently saved first", body = PipelineList),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn list_pipelines(
     State(state): State<AppState>,
     _user: User,
@@ -251,7 +302,7 @@ async fn list_pipelines(
     Ok(Json(PipelineList { pipelines }))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct PipelineView {
     id: Uuid,
     name: String,
@@ -260,13 +311,25 @@ struct PipelineView {
     versions: Vec<VersionSummary>,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow)]
+#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
 struct VersionSummary {
     id: Uuid,
     version: i32,
     created_at: String,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/pipelines/{id}",
+    tag = "pipelines",
+    params(("id" = Uuid, Path, description = "The pipeline's id")),
+    responses(
+        (status = 200, body = PipelineView),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 404, description = "No such pipeline", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn pipeline(
     State(state): State<AppState>,
     _user: User,
@@ -301,7 +364,7 @@ async fn pipeline(
 }
 
 /// One version, as the builder opens it and the launch dialog reads it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct PipelineVersionView {
     id: Uuid,
     pipeline_id: Uuid,
@@ -310,13 +373,15 @@ struct PipelineVersionView {
     created_at: String,
     canvas: Canvas,
     /// `null` when the version was saved without one.
+    // utoipa can't see through a type alias, so the schema names the type.
+    #[schema(value_type = Option<BTreeMap<String, Position>>)]
     layout: Option<Layout>,
     /// What a launch must supply, one per unconnected input port, so the
     /// launch dialog can ask for a dataset of the right kind.
     run_inputs: Vec<RunInputView>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct RunInputView {
     /// The key a launch request uses: `fastqc_1__reads`.
     name: String,
@@ -327,6 +392,18 @@ struct RunInputView {
     cardinality: Cardinality,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/pipeline-versions/{id}",
+    tag = "pipelines",
+    params(("id" = Uuid, Path, description = "The pipeline version's id")),
+    responses(
+        (status = 200, body = PipelineVersionView),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 404, description = "No such pipeline version", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
 async fn pipeline_version(
     State(state): State<AppState>,
     _user: User,

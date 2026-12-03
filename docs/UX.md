@@ -172,7 +172,7 @@ Small PRs, one at a time against `main`, after P0c PR 6. Builder first (D4):
 7. *(Done.)* API for runs: `GET /api/runs`, and `RunView` gains each job's nodes, job times and the pipeline name and version.
 8. *(Done.)* Runs list and run page: the read-only graph from the saved layout, polling, cancel. Runs becomes home.
 9. *(Done.)* Datasets and compute pages.
-10. OpenAPI and the generated client, replacing hand-written types (can move earlier once the endpoint count justifies it).
+10. OpenAPI and the generated client, replacing hand-written types, in two PRs: *(done)* the API describes itself (utoipa, `crates/api/openapi.json`, `GET /api/openapi.json`); then the web's types are generated from it.
 
 Frontend tests: component tests for the state vocabulary and error mapping (pure functions), and one Playwright test in the end-to-end CI job: launch from the UI, watch the stub run reach Succeeded.
 
@@ -249,6 +249,13 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - The "coming soon" placeholder is gone, since every sidebar page now exists.
 - Checked in Chromium against the API with a launched run leased by a real agent token: the agent Busy with links to its runs, offline and never-connected e2e agents, both dialogs with a quoted name, the dataset page with its runs, a missing dataset's message; light and dark. The first look had the busy environment last (alphabetically after the `e2e-…` ones) and each section's columns at different widths, which led to the readiness order and fixed columns.
 
+**As built (step 10, part 1: the API describes itself).**
+- `#[derive(ToSchema)]` on every UI request and response struct and `#[utoipa::path]` on every UI handler; each module collects its handlers in a `Docs` struct, since handlers are private to their module, and `crates/api/src/openapi.rs` merges them. The agent endpoints are left out: the agent shares the `protocol` crate's types directly.
+- Types from other crates (`Canvas`, `SemanticType`, `Cardinality`, `TaskStatus`, `ValidationError`, `Digest`) derive their schemas behind an `openapi` feature of `compiler` and `protocol`, which only the API turns on, so the agent doesn't build utoipa.
+- States that were strings in the responses are Rust enums now (`RunState`, `JobState`, `AgentStatus`), read from their text columns with `#[sqlx(try_from = "String")]`, so the description lists their values and the generated TypeScript gets the same unions the hand-written types had.
+- Every field of a response is marked required (present, maybe `null`), since the API always writes them all; utoipa's default would make each `Option` field `field?: T | null` in TypeScript. Request bodies keep optional fields optional.
+- The description is checked in as `crates/api/openapi.json` and a test fails when it is stale (`UPDATE_EXPECTED=1 cargo test -p api` rewrites it, like the compiler's golden files), so a response change shows up in review. It's also served at `GET /api/openapi.json`, without a token.
+
 **Considered.** `useReducer` instead of Zustand for the builder: one less dependency, but the palette, canvas and inspector would share state through props or a hand-made context; React Flow's own examples use Zustand. A plain Vite single-page app instead of Next.js: simpler, since almost none of Next's server features are used, but Next gives the proxy and file-based routes built in and keeps server rendering available.
 
 ## 11. Implementation progress (where to pick up)
@@ -271,7 +278,7 @@ Written 2026-11-29, when David paused the build after step 6, so that it can be 
 
 What each step built, and why, is under "As built" in §10.
 
-**Next: step 10, OpenAPI and a generated client** (§9, §10): utoipa on the API's view structs, and TypeScript types generated from it in place of the hand-written `web/lib/api/types.ts`, so a renamed field fails the type check instead of showing blank.
+**Next: step 10, part 2** (§9, §10): TypeScript types generated from `crates/api/openapi.json` (openapi-typescript) in place of the hand-written `web/lib/api/types.ts`, so a renamed field fails the type check instead of showing blank. Part 1, the description itself, is done.
 
 **After that:** not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
 

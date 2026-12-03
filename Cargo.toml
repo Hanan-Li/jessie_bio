@@ -37,6 +37,8 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 tempfile = "3"
 thiserror = "2"
 tower = { version = "0.5", features = ["util"] }
+# OpenAPI descriptions derived from the API's Rust types (docs/UX.md §9).
+utoipa = { version = "6", features = ["uuid"] }
 # Row ids in the API, and agent tokens (random v4 UUIDs).
 uuid = { version = "1", features = ["v4", "serde"] }
 # Only the parts the agent uses: the multi-threaded runtime, #[tokio::main],

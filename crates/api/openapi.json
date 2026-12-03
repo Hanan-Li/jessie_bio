@@ -1,0 +1,2726 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Jessie Bio API",
+    "description": "The control plane's UI endpoints (DESIGN.md §4.3). Every error has the `ErrorBody` shape.",
+    "license": {
+      "name": "UNLICENSED",
+      "identifier": "UNLICENSED"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/compute-envs": {
+      "get": {
+        "tags": [
+          "compute"
+        ],
+        "summary": "Three small queries and the nesting done in Rust, rather than one query\nbuilding the JSON: the handful of environments and agents makes either\nfast, and this way each row has a plain Rust type.",
+        "operationId": "list_compute_envs",
+        "responses": {
+          "200": {
+            "description": "Environments by id, each with its agents by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeEnvList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/datasets": {
+      "get": {
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Newest first. Registering refuses a dataset without files, so the\ninner join drops nothing.",
+        "operationId": "list_datasets",
+        "responses": {
+          "200": {
+            "description": "Newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "datasets"
+        ],
+        "operationId": "create_dataset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDataset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_dataset`: an unknown agent, no samples, or a repeated sample or file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/datasets/{id}": {
+      "get": {
+        "tags": [
+          "datasets"
+        ],
+        "operationId": "dataset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The dataset's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such dataset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/node-specs": {
+      "get": {
+        "tags": [
+          "node specs"
+        ],
+        "operationId": "list_specs",
+        "responses": {
+          "200": {
+            "description": "Every published spec, with the inputs each output can feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pipeline-versions/{id}": {
+      "get": {
+        "tags": [
+          "pipelines"
+        ],
+        "operationId": "pipeline_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The pipeline version's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineVersionView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such pipeline version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pipelines": {
+      "get": {
+        "tags": [
+          "pipelines"
+        ],
+        "summary": "Most recently saved first. Every stored pipeline has at least one\nversion (both are written in one transaction), so the inner join drops\nnothing.",
+        "operationId": "list_pipelines",
+        "responses": {
+          "200": {
+            "description": "Most recently saved first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "pipelines"
+        ],
+        "operationId": "create_pipeline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePipeline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Saved as a new version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_pipeline` (as for validate) or `invalid_name`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pipelines/{id}": {
+      "get": {
+        "tags": [
+          "pipelines"
+        ],
+        "operationId": "pipeline",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The pipeline's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such pipeline",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "list_runs",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only runs in this state.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RunState"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest first, at most 100",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown `state`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "launch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Launched"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such pipeline version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_launch`: every problem in `details`, each a `LaunchProblem` plus a `message`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The run's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{id}/cancel": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Jobs that haven't started are cancelled at once; running ones are told\nthrough their next heartbeat (DESIGN.md §6), so the run is `cancelled`\nstraight away while its jobs may take a little longer to stop.",
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The run's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled; running jobs stop at their next heartbeat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cancelled"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`run_finished`: nothing left to cancel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/validate": {
+      "post": {
+        "tags": [
+          "pipelines"
+        ],
+        "operationId": "validate_canvas",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The canvas is valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Valid"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_pipeline`: every problem in `details`, each a `ValidationError` plus a `message`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AgentStatus": {
+        "type": "string",
+        "description": "Whether an agent is reachable (docs/UX.md §5.1).",
+        "enum": [
+          "online",
+          "offline",
+          "never_connected"
+        ]
+      },
+      "AgentView": {
+        "type": "object",
+        "required": [
+          "agent_version",
+          "current_jobs",
+          "id",
+          "last_seen_at",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "agent_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the agent reported on its last poll; `null` until it connects."
+          },
+          "current_jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrentJob"
+            },
+            "description": "The jobs it holds a lease on right now (\"Busy\" in the UI)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentStatus",
+            "description": "Decided here, with the database's clock, so a browser with a wrong\nclock can't misreport an agent."
+          }
+        }
+      },
+      "Cancelled": {
+        "type": "object",
+        "required": [
+          "run_id",
+          "state"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        }
+      },
+      "Canvas": {
+        "type": "object",
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "properties": {
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CanvasPortRef": {
+        "type": "object",
+        "required": [
+          "node",
+          "port"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Cardinality": {
+        "type": "string",
+        "description": "Whether a port carries one item per sample or one item for the whole dataset.\n\nA `PerSample` output feeding a `PerDataset` input is a gather: the\ncompiler emits `.collect()` on that edge.",
+        "enum": [
+          "per_sample",
+          "per_dataset"
+        ]
+      },
+      "ComputeEnvList": {
+        "type": "object",
+        "required": [
+          "compute_envs"
+        ],
+        "properties": {
+          "compute_envs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComputeEnvView"
+            }
+          }
+        }
+      },
+      "ComputeEnvView": {
+        "type": "object",
+        "required": [
+          "agents",
+          "created_at",
+          "id",
+          "nextflow_version",
+          "time_limit_secs"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentView"
+            },
+            "description": "By name."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "nextflow_version": {
+            "type": "string"
+          },
+          "time_limit_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`null` when runs here have no time limit."
+          }
+        }
+      },
+      "CreatePipeline": {
+        "type": "object",
+        "required": [
+          "name",
+          "canvas"
+        ],
+        "properties": {
+          "canvas": {
+            "$ref": "#/components/schemas/Canvas"
+          },
+          "layout": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "CurrentJob": {
+        "type": "object",
+        "required": [
+          "job_id",
+          "run_id"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DatasetCreated": {
+        "type": "object",
+        "required": [
+          "dataset_id"
+        ],
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DatasetList": {
+        "type": "object",
+        "required": [
+          "datasets"
+        ],
+        "properties": {
+          "datasets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatasetSummary"
+            }
+          }
+        }
+      },
+      "DatasetSummary": {
+        "type": "object",
+        "description": "A row of the datasets list and the launch dialog's picker (\"4 samples,\n8 files\").",
+        "required": [
+          "created_at",
+          "files",
+          "id",
+          "location",
+          "name",
+          "samples",
+          "total_size"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationView",
+            "description": "`flatten` reads these three fields from the same row's columns\nand nests them in the JSON as `location: { … }`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "samples": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes, summed over every file."
+          }
+        }
+      },
+      "DatasetView": {
+        "type": "object",
+        "required": [
+          "created_at",
+          "id",
+          "location",
+          "name",
+          "runs",
+          "samples"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationView"
+          },
+          "name": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunUse"
+            },
+            "description": "The runs that read this dataset, newest first (provenance,\nUX §4.6)."
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SampleView"
+            },
+            "description": "By sample name, each with its files in order (R1 before R2)."
+          }
+        }
+      },
+      "Digest": {
+        "type": "string",
+        "description": "`<algorithm>:<hex>`, e.g. `sha256:ba78…`",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      },
+      "Edge": {
+        "type": "object",
+        "description": "A wire from one node's output port to another node's input port.",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/CanvasPortRef"
+          },
+          "to": {
+            "$ref": "#/components/schemas/CanvasPortRef"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ErrorBody": {
+        "type": "object",
+        "description": "The body of every error response, in the OpenAPI description too.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorInner"
+          }
+        }
+      },
+      "ErrorInner": {
+        "type": "object",
+        "required": [
+          "code",
+          "details",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable and machine-readable, e.g. `not_found`, `invalid_pipeline`."
+          },
+          "details": {
+            "description": "Structured extras: every problem of a `422`, for example."
+          },
+          "message": {
+            "type": "string",
+            "description": "For people; may change wording at any time."
+          }
+        }
+      },
+      "FileView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "size",
+          "uri"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "JobState": {
+        "type": "string",
+        "description": "A job's state (DESIGN.md §6, \"Job states\"). Stored as text; this enum\nis how Rust code names the states, so a typo is a compile error rather\nthan a query that silently matches nothing.",
+        "enum": [
+          "blocked",
+          "queued",
+          "leased",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "skipped"
+        ]
+      },
+      "JobView": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "attempt",
+          "cancel_requested",
+          "created_at",
+          "failure_reason",
+          "finished_at",
+          "index",
+          "nodes",
+          "outputs",
+          "progress",
+          "state",
+          "tasks",
+          "warnings"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent holding or last holding the job."
+          },
+          "attempt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "description": "A cancel is on its way to the agent (the job is stopping)."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it reached a final state."
+          },
+          "index": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The canvas nodes (steps) it runs: a step's state is its job's\n(docs/UX.md §5.1). Empty only for jobs from tests that set none."
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutputView"
+            }
+          },
+          "progress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskView"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "LaunchProblem": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "compute_env",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unknown_compute_env"
+                ]
+              },
+              "compute_env": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "analysis_not_supported"
+                ]
+              },
+              "node": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "input",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "missing_input"
+                ]
+              },
+              "input": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "input",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unknown_input"
+                ]
+              },
+              "input": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "input",
+              "dataset",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unknown_dataset"
+                ]
+              },
+              "dataset": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "input": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "input",
+              "dataset",
+              "dataset_env",
+              "compute_env",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "dataset_elsewhere"
+                ]
+              },
+              "compute_env": {
+                "type": "string"
+              },
+              "dataset": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "dataset_env": {
+                "type": "string"
+              },
+              "input": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "input",
+              "sample",
+              "ty",
+              "expected",
+              "found",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "wrong_file_count"
+                ]
+              },
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "found": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "input": {
+                "type": "string"
+              },
+              "sample": {
+                "type": "string"
+              },
+              "ty": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "job",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "inputs_on_different_agents"
+                ]
+              },
+              "job": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "Something wrong with a launch request, as the caller sees it. Typed\nlike `ValidationError`, so the launch form can point at the input\nconcerned. Internally tagged (`code` beside the fields), with a\n`message` added when sent."
+      },
+      "LaunchRequest": {
+        "type": "object",
+        "required": [
+          "pipeline_version_id",
+          "compute_env"
+        ],
+        "properties": {
+          "compute_env": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Each run input (`fastqc_1__reads`) → the dataset that feeds it.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "pipeline_version_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "Launched": {
+        "type": "object",
+        "required": [
+          "run_id"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "LocationView": {
+        "type": "object",
+        "description": "Where a dataset's files are, as the UI shows it: the agent, and the\ncompute environment that agent belongs to. Launch only accepts a\ndataset whose agent is in the run's environment, so the launch dialog\nneeds `compute_env` to grey out the others.",
+        "required": [
+          "agent_id",
+          "agent_name",
+          "compute_env"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "compute_env": {
+            "type": "string"
+          }
+        }
+      },
+      "NewDataset": {
+        "type": "object",
+        "required": [
+          "name",
+          "location",
+          "samples"
+        ],
+        "properties": {
+          "location": {
+            "$ref": "#/components/schemas/NewDatasetLocation"
+          },
+          "name": {
+            "type": "string"
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewSample"
+            }
+          }
+        }
+      },
+      "NewDatasetLocation": {
+        "type": "object",
+        "description": "Where the files are. Only \"on this agent's disk\" in P0c; S3 and other\nstorage come later, as more fields or a tagged enum.",
+        "required": [
+          "agent_id"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "NewFile": {
+        "type": "object",
+        "required": [
+          "uri",
+          "digest",
+          "size"
+        ],
+        "properties": {
+          "digest": {
+            "$ref": "#/components/schemas/Digest",
+            "description": "Parsed while reading the body: a malformed digest is refused before\nthe handler runs."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "NewSample": {
+        "type": "object",
+        "required": [
+          "sample",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewFile"
+            }
+          },
+          "sample": {
+            "type": "string"
+          }
+        }
+      },
+      "Node": {
+        "type": "object",
+        "description": "One box on the canvas: an instance of a node spec with its parameter values.",
+        "required": [
+          "id",
+          "spec",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique within the canvas, e.g. \"fastqc_1\"."
+          },
+          "params": {
+            "type": "object",
+            "description": "A BTreeMap keeps keys sorted, so iteration order is deterministic.\nThat matters for golden files and, later, for cache-key hashing.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "spec": {
+            "type": "string",
+            "description": "Which node spec this is an instance of, e.g. \"fastqc\"."
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutputView": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "digest",
+          "name",
+          "sample",
+          "size",
+          "uri"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The agent whose disk holds the file."
+          },
+          "digest": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sample": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "PipelineCreated": {
+        "type": "object",
+        "required": [
+          "pipeline_id",
+          "pipeline_version_id",
+          "version"
+        ],
+        "properties": {
+          "pipeline_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pipeline_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PipelineList": {
+        "type": "object",
+        "required": [
+          "pipelines"
+        ],
+        "properties": {
+          "pipelines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PipelineSummary"
+            }
+          }
+        }
+      },
+      "PipelineSummary": {
+        "type": "object",
+        "description": "A row of the pipelines list (UX §4.4): enough to open the latest\nversion without another request.",
+        "required": [
+          "id",
+          "latest_version",
+          "latest_version_id",
+          "name",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "latest_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "latest_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "When the latest version was saved."
+          }
+        }
+      },
+      "PipelineVersionView": {
+        "type": "object",
+        "description": "One version, as the builder opens it and the launch dialog reads it.",
+        "required": [
+          "canvas",
+          "created_at",
+          "id",
+          "layout",
+          "pipeline_id",
+          "pipeline_name",
+          "run_inputs",
+          "version"
+        ],
+        "properties": {
+          "canvas": {
+            "$ref": "#/components/schemas/Canvas"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "layout": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "`null` when the version was saved without one.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "pipeline_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pipeline_name": {
+            "type": "string"
+          },
+          "run_inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunInputView"
+            },
+            "description": "What a launch must supply, one per unconnected input port, so the\nlaunch dialog can ask for a dataset of the right kind."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PipelineView": {
+        "type": "object",
+        "required": [
+          "created_at",
+          "id",
+          "name",
+          "versions"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VersionSummary"
+            },
+            "description": "Newest first, for the builder's version picker."
+          }
+        }
+      },
+      "Position": {
+        "type": "object",
+        "description": "React Flow's coordinates: pixels from the canvas origin, fractions\nallowed.",
+        "required": [
+          "x",
+          "y"
+        ],
+        "properties": {
+          "x": {
+            "type": "number",
+            "format": "double"
+          },
+          "y": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "RunDataset": {
+        "type": "object",
+        "required": [
+          "dataset_id",
+          "input",
+          "name"
+        ],
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "RunInputView": {
+        "type": "object",
+        "required": [
+          "cardinality",
+          "name",
+          "node",
+          "port",
+          "type"
+        ],
+        "properties": {
+          "cardinality": {
+            "$ref": "#/components/schemas/Cardinality"
+          },
+          "name": {
+            "type": "string",
+            "description": "The key a launch request uses: `fastqc_1__reads`."
+          },
+          "node": {
+            "type": "string"
+          },
+          "port": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/SemanticType"
+          }
+        }
+      },
+      "RunList": {
+        "type": "object",
+        "required": [
+          "runs"
+        ],
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunSummary"
+            }
+          }
+        }
+      },
+      "RunState": {
+        "type": "string",
+        "description": "A run's state (DESIGN.md §6, \"Run states\"), stored as text like a job's.",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "RunSummary": {
+        "type": "object",
+        "required": [
+          "compute_env",
+          "created_at",
+          "datasets",
+          "finished_at",
+          "pipeline_id",
+          "pipeline_name",
+          "pipeline_version",
+          "pipeline_version_id",
+          "run_id",
+          "state",
+          "steps"
+        ],
+        "properties": {
+          "compute_env": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From its jobs (every job of a run is in the same environment)."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "datasets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunDataset"
+            },
+            "description": "The datasets it read, by run input.\n(Stored as JSON; described as the list it is.)"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pipeline_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "pipeline_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pipeline_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "pipeline_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState",
+            "description": "Read as text, then turned into the enum by its `TryFrom<String>`."
+          },
+          "steps": {
+            "$ref": "#/components/schemas/StepCounts",
+            "description": "How many steps are in each state. A step's state is its job's\n(docs/UX.md §5.1), so these are the jobs' node counts summed by\njob state. Steps in none of the three are waiting (blocked or\nqueued), skipped or cancelled."
+          }
+        }
+      },
+      "RunUse": {
+        "type": "object",
+        "required": [
+          "created_at",
+          "input",
+          "pipeline_name",
+          "pipeline_version",
+          "run_id",
+          "state"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string",
+            "description": "Which run input the dataset fed: `fastqc_1__reads`."
+          },
+          "pipeline_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for runs launched without a pipeline (only the queue's own\ntests do that)."
+          },
+          "pipeline_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        }
+      },
+      "RunView": {
+        "type": "object",
+        "required": [
+          "compute_env",
+          "created_at",
+          "finished_at",
+          "inputs",
+          "jobs",
+          "pipeline_id",
+          "pipeline_name",
+          "pipeline_version",
+          "pipeline_version_id",
+          "run_id",
+          "state"
+        ],
+        "properties": {
+          "compute_env": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Run input → the dataset that fed it.",
+            "additionalProperties": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobView"
+            }
+          },
+          "pipeline_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` with `pipeline_version_id` (only the queue's own tests make\nruns without a pipeline)."
+          },
+          "pipeline_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pipeline_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "pipeline_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        }
+      },
+      "SampleView": {
+        "type": "object",
+        "required": [
+          "files",
+          "sample"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileView"
+            }
+          },
+          "sample": {
+            "type": "string"
+          }
+        }
+      },
+      "SemanticType": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "paired",
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "fastq"
+                ]
+              },
+              "paired": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "sorted",
+              "indexed",
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "bam"
+                ]
+              },
+              "indexed": {
+                "type": "boolean"
+              },
+              "sorted": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "vcf"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Raw per-tool QC output (FastQC zip, fastp JSON) that MultiQC aggregates.",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "qc_report"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "count_matrix"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "sample_sheet"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "genome"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A standalone HTML report (FastQC, MultiQC), shown embedded in results.",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "html_report"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A rendered result: Vega-Lite spec plus its data (DESIGN.md §3.7).",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "report_artifact"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A format this build doesn't know (from a newer document).",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "unknown"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What kind of data flows through a port: a format plus its qualifiers.\n\nIn JSON the `format` field picks the variant and any qualifiers sit\nbeside it: `{\"format\": \"fastq\", \"paired\": true}`.\n\nFormats are added whenever a node with a new kind of data arrives, so an\nunrecognised format reads as `Unknown` instead of failing (otherwise\nevery new format would force an agent upgrade). `Unknown` only ever\ncomes from reading a newer document: the node library rejects it in\nspecs, and `can_connect` never connects it."
+      },
+      "SpecList": {
+        "type": "object",
+        "required": [
+          "specs"
+        ],
+        "properties": {
+          "specs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecView"
+            }
+          }
+        }
+      },
+      "SpecOutputPort": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SpecPort",
+            "description": "`#[serde(flatten)]` writes the port's fields next to `connects_to`\ninstead of nesting them under a `port` key, so an output looks like\nan input with one extra field."
+          },
+          {
+            "type": "object",
+            "required": [
+              "connects_to"
+            ],
+            "properties": {
+              "connects_to": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SpecPortRef"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SpecPort": {
+        "type": "object",
+        "required": [
+          "cardinality",
+          "name",
+          "type"
+        ],
+        "properties": {
+          "cardinality": {
+            "$ref": "#/components/schemas/Cardinality"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/SemanticType"
+          }
+        }
+      },
+      "SpecPortRef": {
+        "type": "object",
+        "description": "One input port of one spec version.",
+        "required": [
+          "port",
+          "spec",
+          "version"
+        ],
+        "properties": {
+          "port": {
+            "type": "string"
+          },
+          "spec": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "SpecView": {
+        "type": "object",
+        "description": "A spec as the palette needs it. The module file and process name stay\nout: they are for codegen, not for people.",
+        "required": [
+          "class",
+          "id",
+          "inputs",
+          "outputs",
+          "version"
+        ],
+        "properties": {
+          "class": {
+            "type": "string",
+            "description": "`batch` or `analysis`. Analysis steps can be drawn and saved, but\nnot launched yet (no agent runs them), so the UI can say so early."
+          },
+          "id": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecPort"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecOutputPort"
+            }
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "StepCounts": {
+        "type": "object",
+        "required": [
+          "failed",
+          "running",
+          "succeeded",
+          "total"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "running": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In a leased job. A running run with none here is waiting for an\nagent."
+          },
+          "succeeded": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "TaskStatus": {
+        "type": "string",
+        "description": "Nextflow's final status for a task.",
+        "enum": [
+          "completed",
+          "cached",
+          "failed",
+          "aborted",
+          "other"
+        ]
+      },
+      "TaskView": {
+        "type": "object",
+        "description": "A task as the run monitor shows it: the essentials of a `TaskRecord`.",
+        "required": [
+          "duration_ms",
+          "exit_code",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          }
+        }
+      },
+      "Valid": {
+        "type": "object",
+        "required": [
+          "valid"
+        ],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ValidateRequest": {
+        "type": "object",
+        "description": "`canvas` is typed: a body that isn't canvas-shaped (a misspelled\nfield, a missing `edges`) is refused while parsing, as\n`invalid_request`, before validation even starts.",
+        "required": [
+          "canvas"
+        ],
+        "properties": {
+          "canvas": {
+            "$ref": "#/components/schemas/Canvas"
+          }
+        }
+      },
+      "ValidationError": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "duplicate_node_id"
+                ]
+              },
+              "node": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid_node_id"
+                ]
+              },
+              "node": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "names",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unsupported_params"
+                ]
+              },
+              "names": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "node": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "spec",
+              "version",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unknown_spec"
+                ]
+              },
+              "node": {
+                "type": "string"
+              },
+              "spec": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unknown_node"
+                ]
+              },
+              "node": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "port",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unknown_output_port"
+                ]
+              },
+              "node": {
+                "type": "string"
+              },
+              "port": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "port",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "unknown_input_port"
+                ]
+              },
+              "node": {
+                "type": "string"
+              },
+              "port": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "output",
+              "input",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "type_mismatch"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "input": {
+                "$ref": "#/components/schemas/SemanticType"
+              },
+              "output": {
+                "$ref": "#/components/schemas/SemanticType"
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "port",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "input_connected_twice"
+                ]
+              },
+              "node": {
+                "type": "string"
+              },
+              "port": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "cycle"
+                ]
+              },
+              "node": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "One problem with a canvas.\n\nSerialized for the API's `422` responses, so the frontend can mark each\nbroken node: `{\"code\": \"unknown_spec\", \"node\": \"fastqc_1\", ...}`.\n`tag = \"code\"` puts the variant's name in a `code` field beside its\nown fields (an \"internally tagged\" enum), which is why every variant\nhas named fields: a bare `Cycle(String)` would have nowhere to go."
+      },
+      "VersionSummary": {
+        "type": "object",
+        "required": [
+          "created_at",
+          "id",
+          "version"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "dev_token": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The development token the API was started with (`JESSIE_DEV_TOKEN`)"
+      }
+    }
+  },
+  "security": [
+    {
+      "dev_token": []
+    }
+  ]
+}
