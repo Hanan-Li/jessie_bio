@@ -3,7 +3,14 @@
  * stored state, so a run, a step and a task read the same everywhere.
  * Pure functions, so every rule has a test.
  */
-import type { JobView, RunState, RunSummary, RunView, TaskStatus } from "@/lib/api/types";
+import type {
+  AgentView,
+  JobView,
+  RunState,
+  RunSummary,
+  RunView,
+  TaskStatus,
+} from "@/lib/api/types";
 
 export type Tone = "blue" | "green" | "red" | "grey";
 
@@ -86,6 +93,23 @@ export function taskPill(status: TaskStatus): Pill {
   }
 }
 
+/**
+ * An agent's pill. The server decides `status` with the database's clock;
+ * an online agent holding a lease is Busy.
+ */
+export function agentPill(agent: Pick<AgentView, "status" | "current_jobs">): Pill {
+  switch (agent.status) {
+    case "online":
+      return agent.current_jobs.length > 0
+        ? { label: "Busy", tone: "green" }
+        : { label: "Online", tone: "green", outline: true };
+    case "offline":
+      return { label: "Offline", tone: "grey" };
+    case "never_connected":
+      return { label: "Never connected", tone: "grey", outline: true };
+  }
+}
+
 /** "1 of 2 steps done", "2 steps done", "No steps". */
 export function stepProgress(steps: RunSummary["steps"]): string {
   if (steps.total === 0) return "No steps";
@@ -104,7 +128,12 @@ export function jobOfStep(jobs: JobView[]): Map<string, JobView> {
 /** "45 s", "3 min", "1 h 5 min" between two times, or until `now`. */
 export function duration(from: string, to: string | null, now: Date = new Date()): string {
   const end = to ? new Date(to) : now;
-  const seconds = Math.max(0, Math.round((end.getTime() - new Date(from).getTime()) / 1000));
+  return spanInWords(Math.round((end.getTime() - new Date(from).getTime()) / 1000));
+}
+
+/** "45 s", "3 min", "1 h 5 min": a number of seconds, as people say it. */
+export function spanInWords(totalSeconds: number): string {
+  const seconds = Math.max(0, totalSeconds);
   if (seconds < 60) return `${seconds} s`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes} min`;

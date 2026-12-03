@@ -12,6 +12,7 @@ import { api } from "./client";
 import type {
   ComputeEnvList,
   DatasetList,
+  DatasetView,
   NodeSpecList,
   PipelineList,
   PipelineVersionView,
@@ -27,6 +28,7 @@ export const queryKeys = {
   pipelineVersion: (id: string) => ["pipeline-versions", id] as const,
   nodeSpecs: ["node-specs"] as const,
   datasets: ["datasets"] as const,
+  dataset: (id: string) => ["datasets", id] as const,
   computeEnvs: ["compute-envs"] as const,
   /** Every runs query starts with `"runs"`, so invalidating this refreshes them all. */
   allRuns: ["runs"] as const,
@@ -72,6 +74,14 @@ export function useDatasets() {
   return useQuery({
     queryKey: queryKeys.datasets,
     queryFn: () => api<DatasetList>("/api/datasets"),
+  });
+}
+
+/** One dataset: its samples and files, and the runs that used it. */
+export function useDataset(id: string) {
+  return useQuery({
+    queryKey: queryKeys.dataset(id),
+    queryFn: () => api<DatasetView>(`/api/datasets/${encodeURIComponent(id)}`),
   });
 }
 

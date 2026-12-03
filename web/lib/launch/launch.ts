@@ -23,6 +23,16 @@ export function hasOnlineAgent(env: ComputeEnvView): boolean {
   return env.agents.some((agent) => agent.status === "online");
 }
 
+/**
+ * Environments with an agent online first, then those with agents, then
+ * empty ones; by name within each. Stable, so the page doesn't jump about
+ * between refreshes unless an agent comes or goes.
+ */
+export function envsByReadiness(envs: ComputeEnvView[]): ComputeEnvView[] {
+  const rank = (env: ComputeEnvView) => (hasOnlineAgent(env) ? 0 : env.agents.length > 0 ? 1 : 2);
+  return [...envs].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+}
+
 /** Preselect an environment that can start the run now, else the first. */
 export function defaultEnv(envs: ComputeEnvView[]): string | undefined {
   return (envs.find(hasOnlineAgent) ?? envs[0])?.id;

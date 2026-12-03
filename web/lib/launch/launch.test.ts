@@ -7,6 +7,7 @@ import {
   datasetInWords,
   datasetUnavailable,
   defaultEnv,
+  envsByReadiness,
   formatBytes,
   inputLabel,
   launchBlocker,
@@ -60,6 +61,21 @@ describe("environments", () => {
     expect(defaultEnv(envs)).toBe("laptop");
     expect(defaultEnv([env("cluster", [])])).toBe("cluster");
     expect(defaultEnv([])).toBeUndefined();
+  });
+
+  it("lists ready environments first, then by name", () => {
+    const envs = [
+      env("a-empty", []),
+      env("b-offline", [agent("offline")]),
+      env("d-online", [agent("online")]),
+      env("c-online", [agent("offline"), agent("online")]),
+    ];
+    expect(envsByReadiness(envs).map((e) => e.id)).toEqual([
+      "c-online",
+      "d-online",
+      "b-offline",
+      "a-empty",
+    ]);
   });
 });
 
