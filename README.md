@@ -205,7 +205,8 @@ curl -s -X POST localhost:8470/api/runs/$RUN/cancel -H "$H"  # cancel it
 | `GET /api/datasets/{id}` | One dataset: each sample's files in order, and the runs that used it |
 | `GET /api/compute-envs` | Compute environments and their agents: `online`, `offline` or `never_connected`, and the jobs each holds now |
 | `POST /api/runs` | Launch a pipeline version on a compute environment; 422 lists every problem |
-| `GET /api/runs/{id}` | The run: state, jobs, their tasks and output files |
+| `GET /api/runs` | Runs, newest first (`?state=running` filters): pipeline, datasets, and how many steps are done, running or failed |
+| `GET /api/runs/{id}` | The run: state, pipeline, jobs with the steps each runs, their tasks and output files |
 | `POST /api/runs/{id}/cancel` | Cancel; running jobs stop at their next heartbeat. 409 if already finished |
 
 After launch, the job waits in the queue for an agent.
