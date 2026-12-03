@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! POST /api/runs             { pipeline_version_id, compute_env, inputs }  → 201 { run_id }
+//! GET  /api/runs?state=       → the newest runs (`list.rs`)
 //! GET  /api/runs/{id}        → the run, its jobs, their tasks and outputs
 //! POST /api/runs/{id}/cancel → 200, or 409 if the run already finished
 //! ```
@@ -39,9 +40,11 @@ use crate::pipelines;
 use crate::queue::{self, JobKind, NewJob, NewRun};
 use crate::users::User;
 
+mod list;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/runs", post(launch))
+        .route("/api/runs", get(list::list_runs).post(launch))
         .route("/api/runs/{id}", get(status))
         .route("/api/runs/{id}/cancel", post(cancel))
 }
@@ -281,10 +284,17 @@ async fn launch(
             .map(|(path, text)| (path, text.into_bytes()))
             .collect();
         let tree: BlobRef = store_tree(&mut tx, algorithm, files).await?;
+        let graph = plan.pipeline().graph();
         jobs.push(NewJob {
             kind: JobKind::Batch,
             project_tree: tree,
             interface: interfaces[index].clone(),
+            // Graph indexes → the canvas ids the UI knows.
+            nodes: job
+                .nodes()
+                .iter()
+                .map(|&node| graph[node].id.clone())
+                .collect(),
             run_inputs,
             depends_on: job.depends_on.iter().map(|id| id.0).collect(),
             pinned_agent,
@@ -404,6 +414,11 @@ struct RunView {
     created_at: String,
     finished_at: Option<String>,
     pipeline_version_id: Option<Uuid>,
+    /// `null` with `pipeline_version_id` (only the queue's own tests make
+    /// runs without a pipeline).
+    pipeline_id: Option<Uuid>,
+    pipeline_name: Option<String>,
+    pipeline_version: Option<i32>,
     compute_env: Option<String>,
     /// Run input → the dataset that fed it.
     inputs: BTreeMap<String, Uuid>,
@@ -413,7 +428,13 @@ struct RunView {
 #[derive(Debug, Serialize)]
 struct JobView {
     index: i32,
+    /// The canvas nodes (steps) it runs: a step's state is its job's
+    /// (docs/UX.md §5.1). Empty only for jobs from tests that set none.
+    nodes: Vec<String>,
     state: String,
+    created_at: String,
+    /// When it reached a final state.
+    finished_at: Option<String>,
     attempt: i32,
     /// The agent holding or last holding the job.
     agent_id: Option<Uuid>,
@@ -456,18 +477,39 @@ async fn status(
 
     // `concat!` builds the query at compile time, so it is still a
     // `&'static str`, as sqlx requires.
-    let run: Option<(String, String, Option<String>, Option<Uuid>)> = sqlx::query_as(concat!(
-        "SELECT state, ",
-        rfc3339!("created_at"),
+    type RunRow = (
+        String,
+        String,
+        Option<String>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<String>,
+        Option<i32>,
+    );
+    // Left joins: a run without a pipeline still has a row.
+    let run: Option<RunRow> = sqlx::query_as(concat!(
+        "SELECT r.state, ",
+        rfc3339!("r.created_at"),
         ", ",
-        rfc3339!("finished_at"),
-        ", pipeline_version_id FROM runs WHERE id = $1"
+        rfc3339!("r.finished_at"),
+        ", r.pipeline_version_id, p.id, p.name, v.version
+         FROM runs r
+         LEFT JOIN pipeline_versions v ON v.id = r.pipeline_version_id
+         LEFT JOIN pipelines p ON p.id = v.pipeline_id
+         WHERE r.id = $1"
     ))
     .bind(run_id)
     .fetch_optional(pool)
     .await?;
-    let (run_state, created_at, finished_at, pipeline_version_id) =
-        run.ok_or_else(|| ApiError::not_found("run"))?;
+    let (
+        run_state,
+        created_at,
+        finished_at,
+        pipeline_version_id,
+        pipeline_id,
+        pipeline_name,
+        pipeline_version,
+    ) = run.ok_or_else(|| ApiError::not_found("run"))?;
 
     let inputs: Vec<(String, Uuid)> =
         sqlx::query_as("SELECT name, dataset_id FROM run_inputs WHERE run_id = $1")
@@ -486,12 +528,18 @@ async fn status(
         Option<String>,
         Option<JsonColumn<JobResult>>,
         String,
+        Vec<String>,
+        String,
+        Option<String>,
     );
-    let rows: Vec<JobRow> = sqlx::query_as(
+    let rows: Vec<JobRow> = sqlx::query_as(concat!(
         "SELECT id, job_index, state, attempt, agent_id, cancel_requested, progress,
-                failure_reason, result, compute_env
-         FROM jobs WHERE run_id = $1 ORDER BY job_index",
-    )
+                failure_reason, result, compute_env, nodes, ",
+        rfc3339!("created_at"),
+        ", ",
+        rfc3339!("finished_at"),
+        " FROM jobs WHERE run_id = $1 ORDER BY job_index"
+    ))
     .bind(run_id)
     .fetch_all(pool)
     .await?;
@@ -532,6 +580,9 @@ async fn status(
                 failure,
                 result,
                 _,
+                nodes,
+                created_at,
+                finished_at,
             )| {
                 // A result is stored once the job has reported one; a retry
                 // keeps the last attempt's, so its tasks stay visible.
@@ -553,7 +604,10 @@ async fn status(
                 };
                 JobView {
                     index,
+                    nodes,
                     state,
+                    created_at,
+                    finished_at,
                     attempt,
                     agent_id,
                     cancel_requested,
@@ -575,6 +629,9 @@ async fn status(
         created_at,
         finished_at,
         pipeline_version_id,
+        pipeline_id,
+        pipeline_name,
+        pipeline_version,
         compute_env,
         inputs: inputs.into_iter().collect(),
         jobs,

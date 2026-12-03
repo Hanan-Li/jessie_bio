@@ -344,8 +344,19 @@ async fn a_run_shows_its_jobs_tasks_and_outputs(pool: PgPool) {
     assert_eq!(run["pipeline_version_id"], launch["pipeline_version_id"]);
     assert_eq!(run["inputs"], launch["inputs"]);
     assert_eq!(run["finished_at"], Value::Null);
+    assert_eq!(run["pipeline_name"], "QC");
+    assert_eq!(run["pipeline_version"], 1);
     assert_eq!(run["jobs"].as_array().unwrap().len(), 1);
     assert_eq!(run["jobs"][0]["state"], "queued");
+    // One segment runs both steps, in order.
+    assert_eq!(run["jobs"][0]["nodes"], json!(["fastqc_1", "multiqc_1"]));
+    assert!(
+        run["jobs"][0]["created_at"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    assert_eq!(run["jobs"][0]["finished_at"], Value::Null);
 
     let lease = queue::acquire(&pool, &agent.agent, "0.1.0")
         .await
@@ -374,6 +385,7 @@ async fn a_run_shows_its_jobs_tasks_and_outputs(pool: PgPool) {
     assert!(run["finished_at"].as_str().unwrap().ends_with('Z'));
     let job = &run["jobs"][0];
     assert_eq!(job["state"], "succeeded");
+    assert!(job["finished_at"].as_str().unwrap().ends_with('Z'));
     assert_eq!(job["attempt"], 1);
     assert_eq!(job["agent_id"], json!(agent.agent.id));
     assert_eq!(
@@ -507,4 +519,106 @@ fn a_per_dataset_input_drops_sample_names() {
 
     let resolved = super::resolve(Cardinality::PerSample, vec![file("a")]);
     assert_eq!(resolved.files[0].sample.as_deref(), Some("a"));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn runs_are_listed_newest_first_with_step_counts(pool: PgPool) {
+    let Ready {
+        state,
+        agent,
+        launch,
+    } = ready(&pool).await;
+    // Run A: FastQC → MultiQC, one job running both steps.
+    let older = launch_run(&state, launch.clone()).await.json()["run_id"].clone();
+    // Run B: two unconnected FastQC steps, so two jobs of one step each.
+    let mut two = launch.clone();
+    let canvas = json!({
+        "nodes": [
+            { "id": "fastqc_1", "spec": "fastqc", "version": "0.1.0" },
+            { "id": "fastqc_2", "spec": "fastqc", "version": "0.1.0" }
+        ],
+        "edges": []
+    });
+    two["pipeline_version_id"] = json!(save_pipeline(&state, canvas).await);
+    two["inputs"]["fastqc_2__reads"] = launch["inputs"]["fastqc_1__reads"].clone();
+    let newer = launch_run(&state, two).await.json()["run_id"].clone();
+    // Both launched in the same instant at test speed; make the order certain.
+    sqlx::query("UPDATE runs SET created_at = now() - interval '1 minute' WHERE id = $1")
+        .bind(older.as_str().unwrap().parse::<Uuid>().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    // The agent takes run A's job: its two steps are running.
+    let lease = queue::acquire(&pool, &agent.agent, "0.1.0")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(json!(lease.run.run_id), older);
+
+    let reply = call(&state, "GET", "/api/runs", Some(DEV_TOKEN), None).await;
+
+    assert_eq!(reply.status, StatusCode::OK);
+    let runs = reply.json()["runs"].clone();
+    assert_eq!(runs.as_array().unwrap().len(), 2);
+    assert_eq!(runs[0]["run_id"], newer, "newest first");
+    assert_eq!(runs[0]["pipeline_name"], "QC");
+    assert_eq!(runs[0]["pipeline_version"], 2);
+    assert_eq!(runs[0]["compute_env"], ENV);
+    assert_eq!(
+        runs[0]["steps"],
+        json!({ "total": 2, "succeeded": 0, "running": 0, "failed": 0 })
+    );
+    let dataset = &launch["inputs"]["fastqc_1__reads"];
+    assert_eq!(
+        runs[0]["datasets"],
+        json!([
+            { "input": "fastqc_1__reads", "dataset_id": dataset, "name": "ggal reads" },
+            { "input": "fastqc_2__reads", "dataset_id": dataset, "name": "ggal reads" }
+        ])
+    );
+    assert_eq!(runs[1]["run_id"], older);
+    assert_eq!(runs[1]["pipeline_version"], 1);
+    assert_eq!(
+        runs[1]["steps"],
+        json!({ "total": 2, "succeeded": 0, "running": 2, "failed": 0 })
+    );
+
+    // Filtered by state.
+    let reply = call(
+        &state,
+        "GET",
+        "/api/runs?state=running",
+        Some(DEV_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(reply.json()["runs"].as_array().unwrap().len(), 2);
+    let reply = call(
+        &state,
+        "GET",
+        "/api/runs?state=failed",
+        Some(DEV_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(reply.json()["runs"], json!([]));
+    let reply = call(&state, "GET", "/api/runs?state=done", Some(DEV_TOKEN), None).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert_eq!(reply.json()["error"]["code"], "invalid_request");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_run_without_a_pipeline_is_listed_too(pool: PgPool) {
+    // The queue's own tests make runs with no pipeline version.
+    let state = ui_state(&pool).await;
+    setup(&pool).await;
+    let run_id = launch_fastqc_multiqc(&pool).await;
+
+    let reply = call(&state, "GET", "/api/runs", Some(DEV_TOKEN), None).await;
+
+    let run = &reply.json()["runs"][0];
+    assert_eq!(run["run_id"], json!(run_id));
+    assert_eq!(run["pipeline_name"], Value::Null);
+    assert_eq!(run["datasets"], json!([]));
+    assert_eq!(run["steps"]["total"], 2);
 }

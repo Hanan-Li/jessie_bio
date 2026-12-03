@@ -154,6 +154,8 @@ pub struct NewJob {
     /// The project's tree, already stored (`blobs::store_tree`).
     pub project_tree: BlobRef,
     pub interface: JobInterface,
+    /// The canvas nodes (steps) this job runs, in the order it runs them.
+    pub nodes: Vec<String>,
     /// The job's `from: run` inputs, resolved from the dataset. Its
     /// `from: job` inputs are resolved when the jobs it depends on succeed.
     pub run_inputs: BTreeMap<String, ResolvedInput>,
@@ -187,8 +189,8 @@ pub async fn enqueue_run(tx: &mut Transaction<'_, Postgres>, run: &NewRun) -> an
         };
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO jobs (run_id, job_index, kind, state, max_attempts, compute_env,
-                               pinned_agent, project_tree, interface, resolved_inputs)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                               pinned_agent, project_tree, interface, resolved_inputs, nodes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
              RETURNING id",
         )
         .bind(run_id)
@@ -201,6 +203,8 @@ pub async fn enqueue_run(tx: &mut Transaction<'_, Postgres>, run: &NewRun) -> an
         .bind(job.project_tree.digest.to_string())
         .bind(Json(&job.interface))
         .bind(Json(&job.run_inputs))
+        // A `Vec<String>` binds as a Postgres `TEXT[]`.
+        .bind(&job.nodes)
         .fetch_one(&mut **tx)
         .await
         .with_context(|| format!("inserting job {index}"))?;
