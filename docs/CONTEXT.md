@@ -78,7 +78,7 @@ Dates are when the work reached `main`.
 - 2026-11-26: P0c PR 5, `agent serve`, in three parts: the blob cache and writing a lease to disk (#24), the HTTP client (#25), and the serve loop with heartbeats and results (#26). DESIGN.md §8.4, the trust and threat model, from the architecture review (#27).
 - 2026-11-28: review quick fixes: a 64 MiB limit on result bodies (#30) and an advisory lock around node library sync (#31). P0c PR 6, the end-to-end test in CI (`scripts/e2e.sh`); P0c is done.
 - 2026-11-28 to 2026-11-29: the web UI design (#32) and the AI assistant design (#35); `web/` skeleton (#36, #37); builder part 1 (#38) and part 2 (#39); the API for launch (#40) and the launch dialog (#41).
-- 2026-12-03: the API for runs (#43); the runs list and run page (#44); the Datasets and Compute pages (#45); `scripts/dev.sh`.
+- 2026-12-03: the API for runs (#43); the runs list and run page (#44); the Datasets and Compute pages (#45); `scripts/dev.sh` (#46); the OpenAPI description.
 
 ## Honest market assessment (2026-09-27)
 
