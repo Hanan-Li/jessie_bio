@@ -146,9 +146,17 @@ if ! curl -sf "$api_url/api/pipelines" -H "$auth" \
             -H 'Content-Type: application/json' -d @- > /dev/null \
         || fail "could not save the demo pipeline"
 fi
+# Named after the agent unless it is the usual `this-machine`: an agent
+# created because `.dev/` was deleted gets its own "Demo reads (…)", rather
+# than a second dataset with the same name as the lost agent's.
+agent_name=$(curl -sf "$api_url/api/compute-envs" -H "$auth" \
+    | jq -r --arg id "$agent_id" '.compute_envs[].agents[] | select(.id == $id) | .name')
+demo="Demo reads"
+[ "$agent_name" = this-machine ] || demo="Demo reads ($agent_name)"
 if ! curl -sf "$api_url/api/datasets" -H "$auth" \
     | jq -e --arg agent "$agent_id" \
-        '.datasets[] | select(.name == "Demo reads" and .location.agent_id == $agent)' > /dev/null; then
+        '.datasets[] | select(.location.agent_id == $agent and (.name | startswith("Demo reads")))' \
+        > /dev/null; then
     say "first run: register the demo reads"
     mkdir -p "$state/demo-reads"
     samples=()
@@ -173,7 +181,7 @@ if ! curl -sf "$api_url/api/datasets" -H "$auth" \
         samples+=("$sample=$state/demo-reads/${sample}_R1.fastq,$state/demo-reads/${sample}_R2.fastq")
     done
     JESSIE_API="$api_url" "$repo/scripts/register-dataset.sh" \
-        --name "Demo reads" --agent "$agent_id" "${samples[@]}" > /dev/null
+        --name "$demo" --agent "$agent_id" "${samples[@]}" > /dev/null
 fi
 
 say "start the agent ($mode runs)"
@@ -203,7 +211,7 @@ cat << EOF
       $JESSIE_DEV_TOKEN
 
   To try it: Pipelines → "Demo: FastQC and MultiQC" → Run, in \`local\`,
-  with "Demo reads". The run page follows it to the end.
+  with "$demo". The run page follows it to the end.
 
   Logs: .dev/logs/{api,agent,web}.log     Stop: Ctrl-C
 
