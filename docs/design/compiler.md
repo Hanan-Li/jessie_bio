@@ -78,3 +78,11 @@ nodes/fastqc/0.1.0/
 Specs are JSON, not YAML: `serde_yaml`, the usual Rust YAML crate, is no longer maintained, the database will store specs as JSON, and the same serde types read both. The library loader checks every node on load: the spec parses, its id and version match its directory, and a batch node's module file exists inside the node directory and declares the named process. Today's library: FastQC 0.1.0 and MultiQC 0.1.0, vendored from nf-core/modules at `9791512`.
 
 **Authorship:** v1 ships a platform-curated core library defined as spec files + containers in the platform repo. The spec format is designed from day one for third-party authorship; a node-authoring UI/registry for institutional cores is a later phase. Curation quality *is* the product — ~12 excellent nodes beat 40 mediocre ones.
+
+## 4. Parameters
+
+*Decided 2026-12-09 (P1 review).* An outline, refined while building M2. Each node spec declares typed parameters: a number, a choice, yes/no or text, each with a default, bounds or choices, and help text for the inspector's form. The canvas stores a value per node; the server validates values against the spec, like ports. For batch nodes the compiler passes values the way nf-core modules expect, through `ext.args` (and similar `ext` settings) in a generated config, never by editing module code. Resolved values (defaults filled in) are part of the cache key (DESIGN.md §5.2). Settings that change the science, such as a significance threshold or a contrast, are parameters, never browser-side filters (DESIGN.md §3.7).
+
+## 5. Sample metadata
+
+*Decided 2026-12-09 (P1 review).* Each sample in a dataset carries metadata columns (condition, replicate, batch, …), entered in the samplesheet builder (DESIGN.md §3.5). The compiler puts them into each sample's `meta` map, together with `single_end`, which it knows from `Fastq { paired }` and which fastp and Salmon need (DESIGN.md §12). Nodes that compare groups, such as DESeq2, take the comparison as a parameter chosen from the dataset's columns ("compare *condition*: treated vs control").

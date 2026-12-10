@@ -94,7 +94,7 @@ Mapping uploaded files to samples/conditions/replicates is the most error-prone 
 
 Scientists want figures and tables, not a file browser. Visualization nodes emit **structured report artifacts: a Vega-Lite plot spec + underlying data**, not just a PNG. The platform renders them natively — interactive volcano plots, sortable DE tables, embedded MultiQC — attached to the run and surfaced in the project.
 
-Every figure is traceable to the exact run, parameters, node versions, and input samples that produced it. *"Click any figure from your lab and see exactly how it was made"* is the provenance story, and it falls out of the data model (design/control-plane.md §2) rather than a bolted-on lineage system. PNG/SVG export for papers comes free with Vega-Lite.
+Every figure is traceable to the exact run, parameters, node versions, and input samples that produced it. *"Click any figure from your lab and see exactly how it was made"* is the provenance story, and it falls out of the data model (design/control-plane.md §2) rather than a bolted-on lineage system. PNG/SVG export for papers comes free with Vega-Lite. (P1 shows nf-core's own plots instead, see below.)
 
 *Decided 2026-12-09 (P1 review):*
 
@@ -103,6 +103,7 @@ Every figure is traceable to the exact run, parameters, node versions, and input
 - **Tool HTML is untrusted.** It is shown in a sandboxed iframe (`sandbox="allow-scripts"`, never `allow-same-origin`) with a strict CSP, so a report can't read the user's session. Vega-Lite specs are data that the platform renders itself, with loading of external URLs turned off.
 - **Viewing vs. science.** Hover, zoom, sort, gene search and PNG/SVG export happen in the browser at once. Anything that changes the science (a padj threshold, the contrast) is a node parameter: changing it re-runs that node and its descendants, which the cache (§5.2) keeps cheap. The browser never re-filters a figure, so what is on screen always matches its provenance. Until analysis nodes run on the fast path (§3.8), those re-runs go through Nextflow and are slower.
 - **Results live on the canvas.** The run page's graph is the results view: each step card shows a thumbnail of its report, and selecting the step opens the full report with its parameters and inputs in the side panel. A list of a run's results is a secondary index; a project-wide gallery comes with projects.
+- **P1 uses nf-core's plots as they are.** The shinyngs modules emit PNG plus Plotly HTML, not Vega-Lite; P1 shows them through the sandboxed iframe. The DE results table (a TSV from DESeq2) is rendered by the platform as a sortable, searchable table. Platform-owned Vega-Lite plots can come later, if the nf-core ones look out of place.
 
 ### 3.8 Interactive analysis (v1 approach)
 
@@ -174,6 +175,8 @@ Moved to [design/api.md](design/api.md).
 
 Same node spec, same cache, same provenance — a `class` field routes execution. Scientists never see the distinction.
 
+*Decided 2026-12-09 (P1 review).* In P1, analysis nodes run as ordinary Nextflow processes, like batch nodes, so the queue, agent, reports and provenance need no second execution path. nf-core already has the modules: `deseq2/differential`, `shinyngs/staticexploratory` (PCA, boxplots, density, sample dendrogram), `shinyngs/staticdifferential` (volcano) and `gsea/gsea`, which nf-core/differentialabundance uses together. A re-run costs Nextflow's start-up (roughly 10–20 s) on top of the work. The `class` field stays, so the direct warm-container path can come later, when the latency matters.
+
 ### 5.2 Content-addressed caching
 
 Every node execution is memoized by **cache key = hash(node id + version, resolved parameters, input artifact hashes)**. At dispatch, the scheduler skips any node whose key has a cached artifact and wires cached outputs downstream. One mechanism, three features:
@@ -184,11 +187,14 @@ Every node execution is memoized by **cache key = hash(node id + version, resolv
 
 **Required discipline: immutability.** Node versions pinned per pipeline version; containers pinned by digest; input files content-hashed at registration. This same discipline underwrites provenance.
 
+*Decided 2026-12-09 (P1 review).* The key also includes the container digest. Outputs live on agents' disks (design/protocol.md §5), so a cache entry records which agent holds them, and a hit counts only for a job that can run there. Cached nodes are pruned before codegen, so a segment runs only what changed. Two prerequisites: containers pinned by digest, and stub runs marked as stubs (§12), since a stub's placeholder outputs must never enter the cache. The pre-launch preview says how many nodes re-run ("2 of 14"), with a time estimate only from the last recorded durations of nodes that ran before (§3.6).
+
 ### 5.3 Reference data
 
 - Reference-consuming nodes expose a **`Genome` dropdown** ("Human GRCh38, Ensembl 110") — never a file input.
 - Behind it: a platform-curated **reference registry** — versioned, content-hashed entries (FASTA, GTF, prebuilt indexes) in a platform bucket. In the compiler they resolve to ordinary typed inputs, so provenance and caching cover them automatically; index building is itself a memoized node (first user pays, everyone else hits cache).
 - Per-workspace custom references (unusual organisms/annotations) use the same registry, project-scoped. v1 ships human + mouse.
+- *Decided 2026-12-09 (P1 review).* With no platform bucket yet, the P1 registry is a short curated list (Ensembl GRCh38 and GRCm39, one release) of download URLs with digests. An agent downloads an entry once, verifies its digest and keeps it; building the Salmon index is an ordinary cached node.
 
 ### 5.4 Multi-machine and multi-environment execution
 
@@ -277,15 +283,27 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 
 - Tool-level palette of ~12 nodes (§3.1): FastQC, fastp, Salmon quant, MultiQC (batch); DESeq2, filter, PCA, volcano, heatmap, results table, GSEA (analysis)
 - "Standard RNA-seq" template
-- Samplesheet builder with the agent-side inventory flow (§3.5, design/api.md). Sample conditions and covariates belong to the dataset, and the compiler passes them to modules in `meta` (needed by DESeq2; design pending)
-- Parameters with forms in the inspector (design pending, §12)
+- Samplesheet builder with the agent-side inventory flow (§3.5, design/api.md). Sample conditions and covariates belong to the dataset, and the compiler passes them to modules in `meta` (design/compiler.md §5)
+- Parameters with forms in the inspector (design/compiler.md §4)
 - Content-addressed cache with pre-launch re-run preview (§5.2)
+- Reference registry, minimal: a curated download list (§5.3)
+- Export-as-Nextflow (a zip of the compiled project) and logs (a failed run uploads its Nextflow log, like a report)
 - Reports as decided in §3.7: uploaded report outputs, shown on the run graph, with provenance links
 - Accounts: projects and members, fixed roles per §8, audit log. The development token stays a supported mode for local use; the auth vendor is chosen when this is designed
-- Still to be discussed in the review: the reference registry (Salmon needs at least one genome index, so some of it comes with the node library), export-as-Nextflow, logs
 - Not in P1 (decided 2026-12-09): retention and cleanup (§12); the goal is a working prototype
 
-**After P1 — AI assistant.** A chatbox on the builder where the assistant builds or changes the pipeline with the same canvas operations a person uses, streamed onto the canvas as it works, reviewed and undone as one step. Designed in `docs/AI_ASSISTANT.md`.
+*Milestones* (decided 2026-12-09). Each one runs end to end on a developer's machine, and plans are expected to be refined while building and testing:
+
+1. **M1 Reports plumbing:** agents upload report outputs; FastQC and MultiQC shown on the run graph in the sandboxed iframe; failed runs upload their Nextflow log.
+2. **M2 Parameters:** typed parameters in specs, `ext.args` codegen, inspector forms; export-as-Nextflow.
+3. **M3 Quantification:** references (§5.3), fastp, Salmon index and quant, `single_end` in `meta`, containers pinned by digest; the first half of the "Standard RNA-seq" template.
+4. **M4 Samplesheet builder:** the inventory flow with agent data roots, sample metadata columns, the grid; replaces `register-dataset.sh`.
+5. **M5 Differential expression:** DESeq2, shinyngs, GSEA, the DE table, the full template. The RNA-seq vertical slice is done here.
+6. **The AI assistant** (`docs/AI_ASSISTANT.md`) comes next, ahead of M6 and M7: it needs a real library and a template, not accounts (one budget on the development token until then).
+7. **M6 Cache:** stub runs marked first, then cache keys, pruning and the re-run preview (§5.2).
+8. **M7 Accounts:** projects, members, roles, audit log; the auth vendor is chosen here.
+
+**AI assistant (inside P1, after M5).** A chatbox on the builder where the assistant builds or changes the pipeline with the same canvas operations a person uses, streamed onto the canvas as it works, reviewed and undone as one step. Designed in `docs/AI_ASSISTANT.md`.
 
 **P2 — hybrid & sovereignty.** Installable agent packaging, BYO-cloud provisioning, sovereign-tier data gateway, AWS Batch/Slurm executors (multi-machine level 1), whole-run placement across environments (level 2), SSO (WorkOS), metadata-sensitivity mode design. Segment placement across environments (level 3, "data flows downhill") at the end of P2 or in P3.
 
@@ -317,7 +335,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 - Metadata field-level encryption design for sovereign tier
 - Multi-cloud (GCP) support order
 - Node marketplace / cross-workspace template sharing
-- Parameter design: a schema per node spec, how codegen passes values to modules, and how they enter the cache key. Until then validation rejects parameters.
+- Parameter design: decided 2026-12-09 in outline (design/compiler.md §4); details while building M2. Until then validation rejects parameters.
 - The frontend API design after P0c: read endpoints for the UI, an OpenAPI description and a generated TypeScript client (design/api.md). The initial UX (`docs/UX.md`, 2026-11-28) lists the endpoints its screens need (UX §6) and the decisions behind it (UX §7; D1, node positions stored as a separate `layout`, decided 2026-11-28).
 - The inventory flow and samplesheet builder back end (P1, designed in design/api.md).
 - Upload of outputs to workspace storage (customer storage or S3), which lifts the rule that dependent jobs run where their inputs are.
