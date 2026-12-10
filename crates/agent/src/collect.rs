@@ -1,4 +1,4 @@
-//! Collecting a finished job's outputs (DESIGN.md §4.1, local mode step 5).
+//! Collecting a finished job's outputs (docs/design/agent.md §2, local mode step 5).
 //!
 //! The generated code publishes each output under `results/<name>/`, one
 //! subdirectory per sample for per-sample data. For every output in

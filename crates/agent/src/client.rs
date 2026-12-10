@@ -1,4 +1,4 @@
-//! The agent's side of the agent protocol over HTTPS (DESIGN.md §4.1):
+//! The agent's side of the agent protocol over HTTPS (docs/design/protocol.md):
 //!
 //! ```text
 //! POST /api/agent/lease                  → a lease, or 204 (nothing to do)

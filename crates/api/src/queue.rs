@@ -1,4 +1,4 @@
-//! The job queue (DESIGN.md §6): every write to the `jobs` table lives in
+//! The job queue (docs/design/control-plane.md §1): every write to the `jobs` table lives in
 //! this module.
 //!
 //! - [`enqueue_run`]: insert a run and its jobs (called by the launch
@@ -48,8 +48,8 @@ use uuid::Uuid;
 
 use crate::agents::Agent;
 
-/// How long an agent may go silent before its lease expires (DESIGN.md
-/// §4.1: lease 60 s, heartbeat every 20 s, so two heartbeats can fail and
+/// How long an agent may go silent before its lease expires (docs/design/protocol.md
+/// §1: lease 60 s, heartbeat every 20 s, so two heartbeats can fail and
 /// the lease still holds).
 pub const LEASE_SECS: i32 = 60;
 pub const HEARTBEAT_EVERY_SECS: u64 = 20;
@@ -63,7 +63,7 @@ fn retry_backoff_secs(attempt: i32) -> i32 {
     if attempt <= 1 { 30 } else { 120 }
 }
 
-/// A job's state (DESIGN.md §6, "Job states"). Stored as text; this enum
+/// A job's state (docs/design/control-plane.md §1, "Job states"). Stored as text; this enum
 /// is how Rust code names the states, so a typo is a compile error rather
 /// than a query that silently matches nothing.
 //
@@ -137,7 +137,7 @@ impl TryFrom<String> for JobState {
     }
 }
 
-/// A run's state (DESIGN.md §6, "Run states"), stored as text like a job's.
+/// A run's state (docs/design/control-plane.md §1, "Run states"), stored as text like a job's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RunState {
@@ -294,7 +294,7 @@ pub async fn enqueue_run(tx: &mut Transaction<'_, Postgres>, run: &NewRun) -> an
 }
 
 // ---------------------------------------------------------------------------
-// Acquire and heartbeat: the agent protocol (DESIGN.md §4.1)
+// Acquire and heartbeat: the agent protocol (docs/design/protocol.md)
 
 /// Claim the oldest queued job this agent may run, or `None` if there is
 /// none (the agent polls again later).
@@ -455,7 +455,7 @@ pub enum Outcome {
     },
 }
 
-/// The retry policy for a reported result (DESIGN.md §6): retry what the
+/// The retry policy for a reported result (docs/design/control-plane.md §1): retry what the
 /// infrastructure broke; never retry what will fail the same way again.
 pub fn decide_result(
     status: &JobStatus,
@@ -635,7 +635,7 @@ pub async fn reap(pool: &PgPool) -> anyhow::Result<usize> {
     Ok(reaped)
 }
 
-/// Cancel a run (DESIGN.md §6): jobs that haven't started are cancelled at
+/// Cancel a run (docs/design/control-plane.md §1): jobs that haven't started are cancelled at
 /// once; running jobs are asked to stop through their next heartbeat, and
 /// their result (or, if the agent is dead, the reaper) cancels them.
 /// Returns false if the run doesn't exist or has already finished.
@@ -871,7 +871,7 @@ async fn queue_blocked_job(tx: &mut Transaction<'_, Postgres>, job_id: Uuid) -> 
 
     if holders.len() > 1 {
         // Can't happen with one agent per environment; with several, the
-        // fix is uploading outputs to shared storage (DESIGN.md §4.1).
+        // fix is uploading outputs to shared storage (docs/design/protocol.md §5).
         sqlx::query(
             "UPDATE jobs SET state = 'failed', finished_at = now(),
                              failure_reason = 'its inputs are on different agents, and no agent can reach them all'
@@ -915,7 +915,7 @@ async fn skip_downstream(tx: &mut Transaction<'_, Postgres>, job_id: Uuid) -> an
     Ok(())
 }
 
-/// Bring the run's stored state up to date with its jobs (DESIGN.md §6,
+/// Bring the run's stored state up to date with its jobs (docs/design/control-plane.md §1,
 /// "Run state"): `failed` as soon as one job fails, `succeeded` when all
 /// have; `finished_at` once no job is left to run. A cancelled run stays
 /// cancelled.

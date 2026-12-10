@@ -1,4 +1,4 @@
-//! `result.json`: what happened when a job ran (DESIGN.md §4.1, step 6).
+//! `result.json`: what happened when a job ran (docs/design/agent.md §2, step 6).
 //!
 //! Written by the agent at the end of every run. In P0c it becomes the body
 //! of the agent's "job finished" message to the API.
@@ -27,7 +27,7 @@ pub struct JobResult {
 }
 
 /// No fallback: the control plane acts on this (retry, unblock, fail), so a
-/// new status is a breaking change (DESIGN.md §4.1, versioning rule 5).
+/// new status is a breaking change (docs/design/protocol.md §6, versioning rule 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum JobStatus {

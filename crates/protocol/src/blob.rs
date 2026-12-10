@@ -1,4 +1,4 @@
-//! Content-addressed blobs and trees (DESIGN.md §4.1, "project files by
+//! Content-addressed blobs and trees (docs/design/protocol.md §4, "project files by
 //! digest"), modelled on Bazel's content-addressable store.
 //!
 //! - A **blob** is a file's bytes, named by their digest.

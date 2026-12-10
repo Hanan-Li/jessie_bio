@@ -1,5 +1,5 @@
 //! Segmentation: split a `PipelineGraph` into the jobs that will actually run
-//! (DESIGN.md §3.3).
+//! (docs/design/compiler.md §2).
 //!
 //! - Batch nodes are grouped into **segments**; each segment becomes one
 //!   Nextflow run, so Nextflow can pipeline samples through it.

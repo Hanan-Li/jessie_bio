@@ -1,5 +1,5 @@
 //! Format versions for documents exchanged between separately deployed
-//! programs (DESIGN.md §4.1, versioning).
+//! programs (docs/design/protocol.md §6, versioning).
 //!
 //! Agents and the control plane are upgraded at different times, so each
 //! top-level document (`job.json`, `result.json`, the agent messages)

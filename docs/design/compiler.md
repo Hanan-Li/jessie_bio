@@ -1,0 +1,80 @@
+# Compiler design
+
+The type system, the compiler (canvas → validated graph → segments → Nextflow projects) and node specifications. Code: `crates/compiler`, `nodes/`.
+
+Part of the design; the overview, and the rules every part follows, are in [`docs/DESIGN.md`](../DESIGN.md). Moved here from DESIGN.md on 2026-12-09 without changes to the text, apart from section references.
+
+## 1. Type system
+
+Every node port carries a **semantic type**, not "file":
+
+- Format + qualifiers: `FASTQ(paired)`, `BAM(sorted, indexed)`, `VCF`, `QcReport` (raw per-tool QC output that MultiQC aggregates), `HtmlReport` (a tool's standalone HTML report), `CountMatrix`, `SampleSheet`, `Genome`, `ReportArtifact`.
+- **Cardinality:** `per-sample` vs `per-dataset`. This encodes Nextflow's scatter/gather without exposing channel operators: a per-sample → per-dataset edge is a gather (compiler emits `.collect()`), e.g. MultiQC collecting all samples' QC.
+
+Consequences:
+
+- The canvas **refuses incompatible connections** — scientists cannot build an invalid pipeline. Errors happen at design time, not four hours into a run.
+- Nodes may declare **implicit adapters** (unsorted BAM → node needing sorted BAM: the compiler inserts a sort, or the UI offers it).
+- The visual graph is a dataflow graph over typed collections — which is exactly Nextflow's channel model, making compilation natural.
+
+
+## 2. The compiler
+
+The canvas is never executed directly. It **compiles to real Nextflow DSL2**: generated workflow code importing curated modules, wired per the canvas, with pinned node versions and container digests.
+
+- **Export-as-Nextflow** is a first-class feature: inspectable, runnable-elsewhere code. This is the trust-building escape hatch for institutional bioinformaticians.
+- Compilation validates the full graph before any compute is touched: every spec and port exists, connected types are compatible, each input is fed at most once, node ids are valid identifiers, and there are no cycles. All errors are reported at once. Unconnected inputs are allowed: they become run inputs. Parameters are rejected until specs can declare them (§3).
+- Generated code targets Nextflow's **strict syntax**, pinned to Nextflow 26.10.5, so output is linted by Nextflow itself in CI.
+
+**Segmentation.** A canvas is not compiled into one Nextflow run, nor one run per node. The compiler partitions it into **segments** — connected groups of batch nodes — and each segment becomes one Nextflow run. Boundaries fall only where they are needed anyway: at analysis nodes (which bypass Nextflow) and at cache hits.
+
+- Segments must be **convex**: no path may leave a segment and re-enter it. Without this, `A → B` plus `A → X(analysis) → B` would put A and B in one segment that must run both before and after X.
+- Rule: each node's *analysis depth* is the largest number of analysis nodes on any path into it. Batch nodes joined by an edge share a segment only when their depths are equal. This is provably convex but conservative: it can split a segment that could safely stay whole (an independent analysis node feeding the middle of a batch chain), costing an extra barrier, never correctness.
+- Within a segment, Nextflow does what it is best at: scatter/gather and per-sample pipelining (sample 1 aligns while sample 24 is still trimming).
+- Across segments, the control-plane scheduler orchestrates. Every boundary is a barrier and a materialization point, so boundaries are kept to a minimum.
+- **Cache pruning before codegen:** cached nodes are removed from the graph and their stored outputs are injected as ordinary segment inputs. The cache works per node while execution stays per segment.
+- Every node's outputs are published and hashed, not just segment-final outputs, so the per-node cache has something to store.
+- Segments are also the unit of placement for multi-environment runs (DESIGN.md §5.4).
+
+**Code generation.** The compiler generates only the *wiring*; process code is curated.
+
+- Each node's Nextflow `process` is a hand-curated module in the node library (§3), written once and reviewed by people. The compiler emits the `include` lines, channel construction, process calls and output publishing.
+- Each segment has an **interface**: its inputs are run inputs (unconnected input ports, e.g. reads from the samplesheet) or outputs of earlier jobs; its outputs are every node's outputs (all are published and hashed, per above).
+- **Every boundary crossing is a manifest file**, a CSV the generated code reads with `splitCsv`. Per-sample: columns `sample,path`, one row per file (a paired sample has two rows, R1 then R2), so the sample's `meta` survives the boundary and provenance stays intact. Per-dataset: a single `path` column. Samplesheets, job inputs and agent-produced output manifests share this one format.
+- **Every piece of data in a run has one name**, `<node>__<port>` (e.g. `fastqc_1__zip`): the job output that produces it, the job input that receives it, and the Nextflow `params.<name>` pointing at its manifest. A job input's cardinality is the *producer's*; any gather happens inside the consuming job, after the manifest is read.
+- The job interface and manifest types live in the shared `protocol` crate, with `SemanticType`/`Cardinality`, because the compiler, agent and API all read or write them.
+- The compiler is pure: it returns a `NextflowProject` (a map of path → file text: `main.nf`, the vendored modules, `nextflow.config`, and `job.json` describing the job's interface). Callers write it out: a CLI in P0a, the control plane (stored with the run, fetched by the agent at lease time) from P0c.
+- `main.nf` is rendered with minijinja templates. All decisions (aliases, wiring, `.collect()` placement, call order) are made in Rust and passed to the template as plain view structs, so Rust's exhaustive `match` covers them and templates only format.
+- Outputs are published with Nextflow workflow outputs in copy mode, one directory per data name: per-sample data under `<name>/<sample>/`, per-dataset data under `<name>/`. The agent builds output manifests from that layout. `nextflow.config` also enables the trace file the agent parses.
+- Tests compare generated projects byte-for-byte against expected files in the repo (regenerated with `UPDATE_EXPECTED=1`). Generated projects are also checked with `nextflow lint` and a **stub run** (`-stub-run`, Docker off): the modules' `stub:` blocks create placeholder outputs, which exercises manifests, wiring, gathers and publishing without containers or real data.
+- Analysis-job code generation is deferred until the first analysis node exists.
+
+
+## 3. Node specification
+
+A node is a curated artifact comprising:
+
+- Container image (pinned by digest)
+- Wrapped nf-core module/subworkflow or custom script
+- Typed port declarations (inputs/outputs with semantic types + cardinality)
+- Parameter schema → auto-rendered form (defaults, units, ranges, scientist-grade help text) — not implemented yet; until specs declare parameters and codegen passes them on, validation rejects any `params` on a canvas node rather than silently ignoring them
+- Resource hints (CPU/memory/disk classes)
+- **Execution class:** `batch` or `analysis` (see DESIGN.md §5)
+
+**Node library.** The core library lives in the platform repo under `nodes/<id>/<version>/`:
+
+```
+nodes/fastqc/0.1.0/
+  spec.json     NodeSpec: ports, execution class (parameters later)
+  main.nf       Nextflow process (batch nodes)
+  UPSTREAM.md   provenance of vendored code: repo, commit, path, license, local changes
+```
+
+- A version directory is immutable: any change (module code, container) is a new version.
+- Where nf-core has a well-tested module, it is **vendored**: copied from `github.com/nf-core/modules` at a pinned commit (MIT-licensed; notice kept in `UPSTREAM.md`). Local changes are expected and recorded: containers pinned by digest instead of tag, strict-syntax fixes, unused inputs removed.
+- Convention linking spec and module: input ports in declared order are the process's inputs; output port names are its `emit:` names. Every port's process input and output is a `tuple val(meta), path(...)` (the nf-core convention), per-dataset ones included.
+- Node ids on a canvas must be valid Nextflow identifiers, since codegen uses them in process aliases, and may not contain `__`, which separates node from port in data names.
+
+Specs are JSON, not YAML: `serde_yaml`, the usual Rust YAML crate, is no longer maintained, the database will store specs as JSON, and the same serde types read both. The library loader checks every node on load: the spec parses, its id and version match its directory, and a batch node's module file exists inside the node directory and declares the named process. Today's library: FastQC 0.1.0 and MultiQC 0.1.0, vendored from nf-core/modules at `9791512`.
+
+**Authorship:** v1 ships a platform-curated core library defined as spec files + containers in the platform repo. The spec format is designed from day one for third-party authorship; a node-authoring UI/registry for institutional cores is a later phase. Curation quality *is* the product — ~12 excellent nodes beat 40 mediocre ones.

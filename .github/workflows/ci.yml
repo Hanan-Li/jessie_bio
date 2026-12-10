@@ -69,7 +69,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: scripts/stub-run.sh
 
-  # The control plane end to end (DESIGN.md §4.3): the API and `agent serve`
+  # The control plane end to end (docs/design/api.md): the API and `agent serve`
   # against real Postgres, a run launched through the UI endpoints, stub-run
   # by real Nextflow, its tasks and output digests checked.
   e2e:

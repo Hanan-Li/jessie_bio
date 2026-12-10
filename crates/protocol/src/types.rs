@@ -1,4 +1,4 @@
-//! The semantic type system carried by every node port (DESIGN.md §3.2).
+//! The semantic type system carried by every node port (docs/design/compiler.md §1).
 //!
 //! Shared vocabulary: the compiler checks edges with it, job interfaces and
 //! (later) file records in the database are labelled with it.

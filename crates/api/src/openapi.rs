@@ -36,7 +36,7 @@ pub fn routes() -> axum::Router<AppState> {
 #[openapi(
     info(
         title = "Jessie Bio API",
-        description = "The control plane's UI endpoints (DESIGN.md §4.3). Every error has the `ErrorBody` shape."
+        description = "The control plane's UI endpoints (docs/design/api.md). Every error has the `ErrorBody` shape."
     ),
     components(schemas(ErrorBody)),
     modifiers(&DevToken),

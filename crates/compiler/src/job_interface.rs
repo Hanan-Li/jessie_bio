@@ -1,4 +1,4 @@
-//! Working out what each job consumes and produces (DESIGN.md §3.3).
+//! Working out what each job consumes and produces (docs/design/compiler.md §2).
 //!
 //! For every input port of every node in a job, look at what feeds it:
 //!

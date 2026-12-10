@@ -1,4 +1,4 @@
-//! Writing a leased job to disk (DESIGN.md §4.1, "the agent writes all of
+//! Writing a leased job to disk (docs/design/agent.md §4, "the agent writes all of
 //! this to disk in the layout local mode reads").
 //!
 //! A lease is a job description in a message; local mode reads a job from

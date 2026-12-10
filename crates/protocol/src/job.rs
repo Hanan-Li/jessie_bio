@@ -1,4 +1,4 @@
-//! Job interfaces: what a job consumes and produces (DESIGN.md §3.3).
+//! Job interfaces: what a job consumes and produces (docs/design/compiler.md §2).
 //!
 //! The compiler works out each job's interface; the agent uses it to know
 //! which manifests to hand the job and which outputs to collect, hash and

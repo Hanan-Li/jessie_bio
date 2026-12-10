@@ -1,4 +1,4 @@
-//! Registering datasets (DESIGN.md §4.3, "Datasets and input digests"):
+//! Registering datasets (docs/design/api.md, "Datasets and input digests"):
 //!
 //! ```text
 //! POST /api/datasets { name, location: { agent_id }, samples: [

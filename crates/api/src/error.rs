@@ -1,4 +1,4 @@
-//! The API's one error shape (DESIGN.md §4.3):
+//! The API's one error shape (docs/design/api.md):
 //!
 //! ```json
 //! { "error": { "code": "database_unavailable", "message": "…", "details": null } }

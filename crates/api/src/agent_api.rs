@@ -1,4 +1,4 @@
-//! The `/api/agent/*` endpoints (DESIGN.md §4.1, §4.3): the only part of
+//! The `/api/agent/*` endpoints (docs/design/protocol.md, docs/design/api.md): the only part of
 //! the API an agent token opens, and the only part an agent can call.
 //!
 //! ```text

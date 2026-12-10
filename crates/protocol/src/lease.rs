@@ -1,4 +1,4 @@
-//! Messages between an agent and the control plane (DESIGN.md §4.1, agent
+//! Messages between an agent and the control plane (docs/design/protocol.md, agent
 //! protocol):
 //!
 //! ```text

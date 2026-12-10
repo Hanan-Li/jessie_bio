@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end test of the control plane (DESIGN.md §4.3, build order step 6).
+# End-to-end test of the control plane (docs/design/api.md, build order step 6).
 #
 # Starts the `api` server and an `agent serve` loop against a real
 # Postgres, launches the test canvas through the UI endpoints, waits for the

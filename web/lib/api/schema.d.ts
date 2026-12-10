@@ -173,7 +173,7 @@ export interface paths {
     put?: never;
     /**
      * Jobs that haven't started are cancelled at once; running ones are told
-     *     through their next heartbeat (DESIGN.md §6), so the run is `cancelled`
+     *     through their next heartbeat (docs/design/control-plane.md §1), so the run is `cancelled`
      *     straight away while its jobs may take a little longer to stop.
      */
     post: operations["cancel"];
@@ -343,7 +343,7 @@ export interface components {
       uri: string;
     };
     /**
-     * @description A job's state (DESIGN.md §6, "Job states"). Stored as text; this enum
+     * @description A job's state (docs/design/control-plane.md §1, "Job states"). Stored as text; this enum
      *     is how Rust code names the states, so a typo is a compile error rather
      *     than a query that silently matches nothing.
      * @enum {string}
@@ -596,7 +596,7 @@ export interface components {
       runs: components["schemas"]["RunSummary"][];
     };
     /**
-     * @description A run's state (DESIGN.md §6, "Run states"), stored as text like a job's.
+     * @description A run's state (docs/design/control-plane.md §1, "Run states"), stored as text like a job's.
      * @enum {string}
      */
     RunState: "running" | "succeeded" | "failed" | "cancelled";

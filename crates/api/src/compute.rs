@@ -7,7 +7,7 @@
 //!
 //! Environments and agents are created by setup commands (`api
 //! create-compute-env`, `api create-agent`), never through the UI, because
-//! creating an agent hands out its token (DESIGN.md §4.3).
+//! creating an agent hands out its token (docs/design/api.md).
 
 use axum::extract::State;
 use axum::routing::get;

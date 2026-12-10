@@ -1,5 +1,5 @@
 //! Staging: check a job's inputs and set up its run directory
-//! (DESIGN.md §4.1, local mode step 2).
+//! (docs/design/agent.md §2, local mode step 2).
 //!
 //! Every problem is collected, not just the first, so whoever launched the
 //! job can fix them all in one go. Nothing is written until all checks pass.

@@ -10,7 +10,7 @@ import { getToken } from "@/lib/session";
 
 /**
  * A failed request, in the API's own terms: every error reply is
- * `{ "error": { "code", "message", "details" } }` (DESIGN.md §4.3), and
+ * `{ "error": { "code", "message", "details" } }` (docs/design/api.md), and
  * the UI branches on `code`, never on the message text.
  */
 export class ApiError extends Error {

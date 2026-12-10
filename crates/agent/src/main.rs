@@ -1,4 +1,4 @@
-//! `agent`: runs compiled jobs and reports what happened (DESIGN.md §4.1).
+//! `agent`: runs compiled jobs and reports what happened (docs/design/agent.md).
 //!
 //! Local mode (P0b) runs jobs from directories on disk: `check`
 //! (preflight), `stage` (inputs + run directory), and `run` (check, stage,

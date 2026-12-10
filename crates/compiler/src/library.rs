@@ -1,4 +1,4 @@
-//! Loading the node library from disk: `nodes/<id>/<version>/` (DESIGN.md §3.4).
+//! Loading the node library from disk: `nodes/<id>/<version>/` (docs/design/compiler.md §3).
 //!
 //! This is the only file I/O in the compiler crate. It runs once, up front;
 //! validation, segmentation and codegen take what it loaded and stay pure.

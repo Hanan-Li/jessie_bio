@@ -1,4 +1,4 @@
-//! Launching, watching and cancelling runs (DESIGN.md §4.3, §6):
+//! Launching, watching and cancelling runs (docs/design/api.md, docs/design/control-plane.md §1):
 //!
 //! ```text
 //! POST /api/runs             { pipeline_version_id, compute_env, inputs }  → 201 { run_id }
@@ -266,7 +266,7 @@ async fn launch(
     }
 
     // 6. Each job runs where its datasets are (outputs and inputs stay on
-    //    agents' disks in P0c, DESIGN.md §4.1): its `pinned_agent`.
+    //    agents' disks in P0c, docs/design/protocol.md §5): its `pinned_agent`.
     let mut jobs_inputs = Vec::new();
     for (index, interface) in interfaces.iter().enumerate() {
         let mut inputs = BTreeMap::new();
@@ -686,7 +686,7 @@ struct Cancelled {
 }
 
 /// Jobs that haven't started are cancelled at once; running ones are told
-/// through their next heartbeat (DESIGN.md §6), so the run is `cancelled`
+/// through their next heartbeat (docs/design/control-plane.md §1), so the run is `cancelled`
 /// straight away while its jobs may take a little longer to stop.
 #[utoipa::path(
     post,
