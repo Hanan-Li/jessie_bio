@@ -138,7 +138,7 @@ Mapping uploaded files to samples/conditions/replicates is the most error-prone 
 
 - Launch = pick pipeline version + input dataset(s) + parameter overrides + compute environment
 - Run monitor: DAG view with per-node state, logs, and resource metrics streamed from the agent
-- Pre-launch cache preview: "this change re-executes 2 of 14 nodes, est. 40 seconds" (§5.2)
+- Pre-launch cache preview: "this change re-executes 2 of 14 nodes" (§5.2). A time estimate is added only for nodes that have run before, from their last recorded task durations, which job results already carry (decided 2026-12-09)
 
 ### 3.7 Results experience — reports are first-class
 
