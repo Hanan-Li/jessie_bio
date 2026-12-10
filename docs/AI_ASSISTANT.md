@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — AI Assistant
 
-**Status:** Design only, planned for after P1 · **Date:** 2026-11-29 · **Author:** David (with design assistance from Claude)
+**Status:** Design only, planned inside P1 after milestone M5 (decided 2026-12-09, DESIGN.md §10) · **Date:** 2026-11-29 · **Author:** David (with design assistance from Claude)
 
 A chatbox on the pipeline builder (UX.md §4.4) where a scientist describes an analysis in plain words ("QC my paired reads and give me one report") and an AI assistant builds or changes the pipeline on the canvas while they watch. This is the first step towards the long-term goal of an integrated canvas where users can always see what the assistant is doing. The decisions below were made one at a time on 2026-11-29; each one lists what was considered.
 
