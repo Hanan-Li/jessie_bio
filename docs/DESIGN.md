@@ -1,6 +1,6 @@
 # Jessie's Bioinformatics Platform — Design Document
 
-**Status:** Draft v3 · **Date:** 2026-11-11, last updated 2026-11-26 (v2: 2026-09-27, v1: 2026-09-14) · **Author:** David (with design assistance from Claude)
+**Status:** Draft v3 · **Date:** 2026-11-11, last updated 2026-12-09 (v2: 2026-09-27, v1: 2026-09-14) · **Author:** David (with design assistance from Claude)
 
 **Implementation:** P0a (compiler) and P0b (agent, local mode) are built and merged; P0c (control plane) is built: the protocol, the API skeleton, the queue with the agent endpoints, the UI endpoints with launch, `agent serve`, and the end-to-end test in CI (§4.3, build order). See §10.
 
@@ -47,9 +47,9 @@ A React Flow canvas where users drag **nodes** from a palette, connect typed por
 
 **Node granularity — three levels:**
 
-- **Stage-level (default palette):** one node = one coherent scientific step — "Align & quantify (RNA-seq)", "QC report", "Differential expression", "Volcano plot". Roughly nf-core subworkflow granularity. This is what scientists think in.
-- **Tool-level (advanced palette):** one node = one tool (STAR, samtools sort). For power users; hidden by default. Deferred past v1.
-- **Pipeline-level presets = templates:** a template is a pre-wired canvas of stage nodes (e.g. "Standard RNA-seq") that the user opens and may modify. Templates solve cold-start and teach composition by example.
+- **Tool-level (the P1 palette):** one node = one tool (FastQC, fastp, Salmon, DESeq2). Each batch node is one vendored nf-core module, the only granularity one person can build and test well. *Decided 2026-12-09 (P1 review), replacing the original plan of a stage-level default palette with tool-level deferred.*
+- **Pipeline-level presets = templates:** a template is a pre-wired canvas of nodes (e.g. "Standard RNA-seq") that the user opens and may modify. Templates solve cold-start, teach composition by example, and give scientists the stage-level view they think in ("QC, quantify, differential expression") without a separate kind of node.
+- **Stage-level (later, maybe):** one node = one coherent scientific step ("Align & quantify (RNA-seq)"), roughly an nf-core subworkflow. Only if templates turn out not to be enough.
 
 **Execution semantics:** canvases are **static DAGs** in v1. No conditionals, no loops. Per-sample scatter/gather is expressed through the type system (below), not control flow.
 
@@ -145,6 +145,14 @@ Mapping uploaded files to samples/conditions/replicates is the most error-prone 
 Scientists want figures and tables, not a file browser. Visualization nodes emit **structured report artifacts: a Vega-Lite plot spec + underlying data**, not just a PNG. The platform renders them natively — interactive volcano plots, sortable DE tables, embedded MultiQC — attached to the run and surfaced in the project.
 
 Every figure is traceable to the exact run, parameters, node versions, and input samples that produced it. *"Click any figure from your lab and see exactly how it was made"* is the provenance story, and it falls out of the data model (§7) rather than a bolted-on lineage system. PNG/SVG export for papers comes free with Vega-Lite.
+
+*Decided 2026-12-09 (P1 review):*
+
+- **Everything is a report:** plots (Vega-Lite spec + data), tables (e.g. DE results, sortable and searchable), and tool HTML (MultiQC, FastQC). MultiQC comes first: it exists today and exercises the upload and the sandbox below.
+- **Bytes reach the browser by upload.** After a job, the agent uploads its report-typed outputs (`HtmlReport`, `ReportArtifact`), with a size cap, to the control plane, which stores them by digest behind a storage interface (a local directory in development, S3 later). Bulk data (FASTQ, BAM) stays where it is. Long term agents can write all outputs to S3 buckets, both in the managed tier and as an option for the other tiers (§4.2); for sovereign sites, report upload becomes a per-environment setting.
+- **Tool HTML is untrusted.** It is shown in a sandboxed iframe (`sandbox="allow-scripts"`, never `allow-same-origin`) with a strict CSP, so a report can't read the user's session. Vega-Lite specs are data that the platform renders itself, with loading of external URLs turned off.
+- **Viewing vs. science.** Hover, zoom, sort, gene search and PNG/SVG export happen in the browser at once. Anything that changes the science (a padj threshold, the contrast) is a node parameter: changing it re-runs that node and its descendants, which the cache (§5.2) keeps cheap. The browser never re-filters a figure, so what is on screen always matches its provenance. Until analysis nodes run on the fast path (§3.8), those re-runs go through Nextflow and are slower.
+- **Results live on the canvas.** The run page's graph is the results view: each step card shows a thumbnail of its report, and selecting the step opens the full report with its parameters and inputs in the side panel. A list of a run's results is a secondary index; a project-wide gallery comes with projects.
 
 ### 3.8 Interactive analysis (v1 approach)
 
@@ -276,7 +284,7 @@ As built (PR 5, part 1, `job_dir.rs`): `jobs/<job_id>/<attempt>/` holds `lease.j
 - Batch lookups ("which of these do I lack?") can come later, like Bazel's `FindMissingBlobs` / `BatchReadBlobs`; one GET per blob is enough to start.
 - `protocol` gains the blob and tree types and a shared "hash these bytes" function (so it depends on `sha2`); the API builds trees from the compiler's `NextflowProject`, the agent verifies them.
 
-*Outputs stay on the agent's machine in P0c.* `result.json` records where each file is, including which agent or machine holds it; uploading to the workspace's storage (customer storage or S3) comes later. Until then, a job that reads another job's outputs must run where those outputs are: the scheduler places it on the same agent, or the same machine when agents share a filesystem. With one agent this happens by itself, but it is an explicit rule, so a second agent can never lease a job whose inputs it can't reach. The same "move work to data" idea as §5.4.
+*Outputs stay on the agent's machine in P0c.* (P1 adds one exception: report outputs are uploaded to the control plane, §3.7.) `result.json` records where each file is, including which agent or machine holds it; uploading to the workspace's storage (customer storage or S3) comes later. Until then, a job that reads another job's outputs must run where those outputs are: the scheduler places it on the same agent, or the same machine when agents share a filesystem. With one agent this happens by itself, but it is an explicit rule, so a second agent can never lease a job whose inputs it can't reach. The same "move work to data" idea as §5.4.
 
 *Versioning.* Agents and the control plane are upgraded at different times, so an old agent will read messages from a newer control plane, and the reverse. For messages between separately deployed programs (`job.json`, the lease, heartbeat and result messages, `result.json`):
 
@@ -322,7 +330,7 @@ Byte access from the browser:
 - Cloud data plane → short-lived **presigned URLs**; bytes flow storage→browser directly.
 - On-prem → the agent serves file ranges through its outbound connection (relay), or exposes a campus-internal endpoint so bytes never leave the network for on-campus users.
 
-**Metadata sensitivity caveat:** sample names can be identifying in clinical contexts. The sovereign tier should eventually support a "no sample-level metadata leaves campus" mode / client-side field encryption; decided early because it constrains control-plane search. Deferred past v1 (managed-only), but the schema keeps sample-level metadata in clearly separable columns.
+**Metadata sensitivity caveat:** sample names can be identifying in clinical contexts. The sovereign tier should eventually support a "no sample-level metadata leaves campus" mode / client-side field encryption; decided early because it constrains control-plane search. Deferred past v1, but the schema keeps sample-level metadata in clearly separable columns.
 
 ---
 
@@ -675,19 +683,23 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 - **P0b — agent, local mode. Done for batch jobs.** `agent check` / `stage` / `run`: preflight, staging, supervised Nextflow run with clean stopping, trace parsing, SHA-256 output hashes, output manifests and `result.json`. Verified with a real Docker run on the nextflow-io/rnaseq-nf test reads. A plain Linux process that runs a compiled segment with Nextflow's **local executor** + Docker, parses the trace file, hashes and stores outputs. No server. Kubernetes is deliberately not used here: where tasks run is a Nextflow executor setting (§5.4 level 1), so `k8s`, like Slurm and AWS Batch, is a later config option, not part of the agent's architecture.
 - **P0c — control plane. Done** (all six PRs of the build order in §4.3). The agent protocol (leases, messages, project files by digest, local outputs, versioning) is in §4.1, the queue (job and run states, transitions, retries, placement, why Postgres) in §6, and the control-plane API in §4.3. axum + sqlx + SKIP LOCKED queue; `agent serve` leases jobs over HTTPS. A GitHub Actions end-to-end test (`scripts/e2e.sh`) runs a Postgres service container, the API and `agent serve`, using stub runs (real Docker runs stay a local check).
 
-**P1 — MVP: RNA-seq vertical slice, managed tier only.**
+**P1 — MVP: RNA-seq vertical slice on one agent you run.** Reviewed 2026-12-09: the target is an agent on the user's own machine or an EC2 box, with data on its disk, which is what P0 built. The earlier "managed tier only" wording assumed browser uploads to platform S3, which is not designed; browser upload comes with S3 storage, later.
 
-- Canvas with typed ports; stage-level palette of ~12 nodes: FastQC, fastp, Salmon quant, MultiQC (batch); DESeq2, filter, PCA, volcano, heatmap, results table, GSEA (analysis)
-- "Standard RNA-seq" template; samplesheet builder; compiler → DSL2; export-as-Nextflow
-- Run monitor; content-addressed cache with pre-launch re-run preview
-- Projects/datasets/samples/files; report view with provenance links
-- RBAC per §8; audit log; reference registry with human + mouse
+- Tool-level palette of ~12 nodes (§3.1): FastQC, fastp, Salmon quant, MultiQC (batch); DESeq2, filter, PCA, volcano, heatmap, results table, GSEA (analysis)
+- "Standard RNA-seq" template
+- Samplesheet builder with the agent-side inventory flow (§3.5, §4.3). Sample conditions and covariates belong to the dataset, and the compiler passes them to modules in `meta` (needed by DESeq2; design pending)
+- Parameters with forms in the inspector (design pending, §12)
+- Content-addressed cache with pre-launch re-run preview (§5.2)
+- Reports as decided in §3.7: uploaded report outputs, shown on the run graph, with provenance links
+- Accounts: projects and members, fixed roles per §8, audit log. The development token stays a supported mode for local use; the auth vendor is chosen when this is designed
+- Still to be discussed in the review: the reference registry (Salmon needs at least one genome index, so some of it comes with the node library), export-as-Nextflow, logs
+- Not in P1 (decided 2026-12-09): retention and cleanup (§12); the goal is a working prototype
 
 **After P1 — AI assistant.** A chatbox on the builder where the assistant builds or changes the pipeline with the same canvas operations a person uses, streamed onto the canvas as it works, reviewed and undone as one step. Designed in `docs/AI_ASSISTANT.md`.
 
 **P2 — hybrid & sovereignty.** Installable agent packaging, BYO-cloud provisioning, sovereign-tier data gateway, AWS Batch/Slurm executors (multi-machine level 1), whole-run placement across environments (level 2), SSO (WorkOS), metadata-sensitivity mode design. Segment placement across environments (level 3, "data flows downhill") at the end of P2 or in P3.
 
-**P3 — ecosystem.** Node-authoring tooling + registry for institutional cores, tool-level palette, second domain (variant calling — proves the type system generalizes), template sharing.
+**P3 — ecosystem.** Node-authoring tooling + registry for institutional cores, second domain (variant calling — proves the type system generalizes), template sharing.
 
 **Explicitly deferred:** conditionals/loops, hosted notebooks, public share links, custom roles, per-dataset ACLs, quotas/billing/cost controls, node-authoring UI.
 
@@ -745,6 +757,6 @@ Guiding principle: **buy everything that isn't the product.** The product is the
   - A `JobResult` lists every task in one body. The result route now accepts 64 MiB (it had axum's 2 MB default, so a run of roughly 10,000 tasks got `413`, was retried, reaped, and failed after 3 attempts). For much larger runs, tasks should be reported incrementally; the agent's 15 s request timeout also bounds how large a result a slow link can upload.
   - Logging is `println!`: no `tracing`, request ids or metrics (leases, results by status, reaper takes, lease-lost 409s).
   - No request timeouts on handlers; a slow query holds one of the pool's 10 connections (`tower_http::timeout`).
-  - Nothing is ever deleted: `jobs` (with full task lists in `result`) and `blobs` only grow, and agents never clean up `jobs/<id>/<attempt>/` directories. Needs a retention decision before P1 (archive finished jobs, delete attempts that lost); foreign keys have no `ON DELETE` until then.
+  - Nothing is ever deleted: `jobs` (with full task lists in `result`) and `blobs` only grow, and agents never clean up `jobs/<id>/<attempt>/` directories. Needs a retention decision (archive finished jobs, delete attempts that lost); foreign keys have no `ON DELETE` until then. Deferred past P1 (2026-12-09): the goal is a working prototype.
   - Container images are pulled when a run first needs them; a "warm the library's images" step on agents would make first runs predictable.
 - The control plane polls: no `LISTEN/NOTIFY` long polling yet (§4.1). Agents' `last_seen_at` is recorded on each lease poll but nothing reads it yet (a "which agents are alive" view belongs to the UI).
