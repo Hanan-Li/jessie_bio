@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Register a dataset with the API: P0c's stand-in for the agent-side
-# inventory flow (DESIGN.md §4.3, "Datasets and input digests").
+# inventory flow (docs/design/api.md, "Datasets and input digests").
 #
 # The control plane never reads data, so this script does what an agent
 # will do in P1: find each file, take its size and SHA-256 digest, and

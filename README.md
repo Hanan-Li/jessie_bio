@@ -6,7 +6,7 @@ Background and decisions: [`docs/CONTEXT.md`](docs/CONTEXT.md).
 
 Current stage: P0a (the compiler) and P0b (the agent in local mode) are done;
 P0c, the control plane, is built and tested end to end in CI
-(DESIGN.md §4.3 lists the build order).
+(docs/design/api.md lists the build order).
 
 ## Try it on your machine
 
@@ -163,7 +163,7 @@ cargo run -p api -- create-compute-env laptop --nextflow-version 26.10.5
 cargo run -p api -- create-agent laptop --name my-laptop   # prints the token, only once
 ```
 
-The agent endpoints (DESIGN.md §4.1) take the token as `Authorization: Bearer <token>`:
+The agent endpoints (docs/design/protocol.md) take the token as `Authorization: Bearer <token>`:
 
 ```bash
 curl -X POST localhost:8470/api/agent/lease \
@@ -180,7 +180,7 @@ curl -X POST localhost:8470/api/agent/lease \
 
 ### Launch a run
 
-The UI endpoints (DESIGN.md §4.3) take the development token instead: in
+The UI endpoints (docs/design/api.md) take the development token instead: in
 P0c there are no user accounts, just the one token the server was started
 with. Until the frontend exists, `curl` and scripts call them. With
 `$AGENT_ID` from `create-agent` above:

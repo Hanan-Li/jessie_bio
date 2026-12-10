@@ -1,5 +1,5 @@
 //! `agent serve`: lease jobs from the control plane, run them, report
-//! (DESIGN.md §4.1, agent protocol; §6, the queue).
+//! (docs/design/protocol.md, agent protocol; docs/design/control-plane.md §1, the queue).
 //!
 //! ```text
 //! loop:
@@ -175,7 +175,7 @@ async fn run_leased(
         }
         Err(error) => {
             // Something broke here, not in the job: report it as
-            // interrupted, which the queue retries (§6).
+            // interrupted, which the queue retries (docs/design/control-plane.md §1).
             eprintln!("job {job_id}: the agent failed: {error:#}");
             failure(
                 JobStatus::Interrupted,
@@ -330,7 +330,7 @@ async fn heartbeat_loop(
 
 /// Post the result, retrying with backoff while the control plane can't
 /// be reached. Results are idempotent, so a retry after a lost reply is
-/// harmless (§4.1).
+/// harmless (docs/design/protocol.md §1).
 async fn post_result(client: &Client, job_id: &str, report: &ResultReport) {
     let mut delay = POLL_MIN;
     for _ in 0..RESULT_TRIES {

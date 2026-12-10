@@ -1,5 +1,5 @@
 //! Code generation: one segment job → a runnable Nextflow project
-//! (DESIGN.md §3.3).
+//! (docs/design/compiler.md §2).
 //!
 //! The project is returned as data, a map of relative path → file text,
 //! so the compiler stays pure. Callers write it out (the CLI to a

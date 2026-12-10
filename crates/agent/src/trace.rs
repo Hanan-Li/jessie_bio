@@ -1,5 +1,5 @@
 //! Parsing Nextflow's `trace.tsv` into typed task records
-//! (DESIGN.md §4.1, local mode step 4).
+//! (docs/design/agent.md §2, local mode step 4).
 //!
 //! The generated `nextflow.config` asks for these columns, with `raw = true`
 //! so times are plain milliseconds. Columns are looked up by their header

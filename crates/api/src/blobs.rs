@@ -1,4 +1,4 @@
-//! Content-addressed blobs in Postgres (DESIGN.md §4.1, "project files by
+//! Content-addressed blobs in Postgres (docs/design/protocol.md §4, "project files by
 //! digest"): storing them, storing project trees, and serving them to
 //! agents.
 
@@ -59,7 +59,7 @@ pub async fn store_tree(
 
 /// A blob's bytes, but only if a job in `compute_env` uses it: as its
 /// project tree, or as a file that tree lists. A valid agent token can't
-/// read other projects' code by guessing digests (DESIGN.md §4.3).
+/// read other projects' code by guessing digests (docs/design/api.md).
 ///
 /// `None` both when the blob doesn't exist and when this environment may
 /// not read it, so the answer reveals nothing about other environments.

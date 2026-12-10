@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Jessie Bio API",
-    "description": "The control plane's UI endpoints (DESIGN.md §4.3). Every error has the `ErrorBody` shape.",
+    "description": "The control plane's UI endpoints (docs/design/api.md). Every error has the `ErrorBody` shape.",
     "license": {
       "name": "UNLICENSED",
       "identifier": "UNLICENSED"
@@ -616,7 +616,7 @@
         "tags": [
           "runs"
         ],
-        "summary": "Jobs that haven't started are cancelled at once; running ones are told\nthrough their next heartbeat (DESIGN.md §6), so the run is `cancelled`\nstraight away while its jobs may take a little longer to stop.",
+        "summary": "Jobs that haven't started are cancelled at once; running ones are told\nthrough their next heartbeat (docs/design/control-plane.md §1), so the run is `cancelled`\nstraight away while its jobs may take a little longer to stop.",
         "operationId": "cancel",
         "parameters": [
           {
@@ -1141,7 +1141,7 @@
       },
       "JobState": {
         "type": "string",
-        "description": "A job's state (DESIGN.md §6, \"Job states\"). Stored as text; this enum\nis how Rust code names the states, so a typo is a compile error rather\nthan a query that silently matches nothing.",
+        "description": "A job's state (docs/design/control-plane.md §1, \"Job states\"). Stored as text; this enum\nis how Rust code names the states, so a typo is a compile error rather\nthan a query that silently matches nothing.",
         "enum": [
           "blocked",
           "queued",
@@ -1866,7 +1866,7 @@
       },
       "RunState": {
         "type": "string",
-        "description": "A run's state (DESIGN.md §6, \"Run states\"), stored as text like a job's.",
+        "description": "A run's state (docs/design/control-plane.md §1, \"Run states\"), stored as text like a job's.",
         "enum": [
           "running",
           "succeeded",

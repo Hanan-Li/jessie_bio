@@ -20,7 +20,7 @@ The edits are a small, typed set of **canvas operations**, the same ones the bui
 | `remove_step { node }` | Removes the node and every edge touching it |
 | `connect { from: { node, port }, to: { node, port } }` | Adds an edge |
 | `disconnect { from, to }` | Removes an edge |
-| `set_param { node, name, value }` | Later, once specs declare parameters (DESIGN.md §3.4) |
+| `set_param { node, name, value }` | Later, once specs declare parameters (docs/design/compiler.md §3) |
 
 Because a person's drag and the assistant's tool call are the same operation: the canvas can show each edit as it happens, one assistant turn becomes one undo entry, and the assistant can never build anything a person couldn't, since the server's validation still checks every result.
 
@@ -28,7 +28,7 @@ Considered: generating a whole canvas in one model call (simple and easy to test
 
 ## 2. Where the assistant runs
 
-**Decided: in the Rust API server.** A new UI endpoint (user credential, never the agent token, DESIGN.md §4.3) runs the loop:
+**Decided: in the Rust API server.** A new UI endpoint (user credential, never the agent token, docs/design/api.md) runs the loop:
 
 ```
 POST /api/ai-assistant/turns { message, conversation, canvas, layout }
@@ -106,5 +106,5 @@ The design keeps the risk small: the worst the assistant can do is produce a bad
 
 - The builder modelling every edit as a typed operation, with snapshot undo (UX.md §8 steps 3 and 4). Cheap to do now, and needed for this.
 - P1's larger node library and templates: with two steps the assistant has little to choose from. "Start from Standard RNA-seq and add DESeq2" is the natural first move once templates exist, so `start_from_template` is a likely early tool.
-- Parameters in specs (DESIGN.md §3.4) for `set_param`, which is where the assistant becomes most useful ("use a stricter quality cutoff").
+- Parameters in specs (docs/design/compiler.md §3) for `set_param`, which is where the assistant becomes most useful ("use a stricter quality cutoff").
 - User accounts (P1) for per-user budgets and server-side conversations.

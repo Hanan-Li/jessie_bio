@@ -1,4 +1,4 @@
-//! Checking, saving and reading back pipelines (DESIGN.md §4.3,
+//! Checking, saving and reading back pipelines (docs/design/api.md,
 //! docs/UX.md §6):
 //!
 //! ```text

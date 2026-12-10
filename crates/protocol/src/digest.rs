@@ -11,7 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// No `Unknown` fallback: a reader that doesn't know an algorithm can't
 /// verify anything with it, so a new algorithm is a breaking change
-/// (DESIGN.md §4.1, versioning rule 5).
+/// (docs/design/protocol.md §6, versioning rule 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HashAlgorithm {

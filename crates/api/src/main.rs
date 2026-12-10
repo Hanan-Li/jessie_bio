@@ -8,10 +8,10 @@
 //! library (refusing to start if a published version changed), read it
 //! back as the registry the compiler uses, start the reaper, then serve.
 //!
-//! The UI endpoints need the development token (DESIGN.md §4.3; user
+//! The UI endpoints need the development token (docs/design/api.md; user
 //! accounts come in P1): `JESSIE_DEV_TOKEN=<any long random string>`.
 //!
-//! Setup commands (DESIGN.md §4.3: agent tokens come from a setup command,
+//! Setup commands (docs/design/api.md: agent tokens come from a setup command,
 //! later an admin screen):
 //!
 //! ```text
@@ -82,7 +82,7 @@ enum Command {
     },
 }
 
-/// How often the reaper looks for expired leases (DESIGN.md §6: ~10 s).
+/// How often the reaper looks for expired leases (docs/design/control-plane.md §1: ~10 s).
 const REAP_EVERY: Duration = Duration::from_secs(10);
 
 #[tokio::main]

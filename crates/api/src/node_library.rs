@@ -1,4 +1,4 @@
-//! Loading the node library into Postgres at startup (DESIGN.md §4.3).
+//! Loading the node library into Postgres at startup (docs/design/api.md).
 //!
 //! Each node version in `nodes/` is published once: its spec as a row in
 //! `node_specs`, its Nextflow module as a blob. A published version never

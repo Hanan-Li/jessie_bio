@@ -1,5 +1,5 @@
 //! A small fake control plane for tests: axum on a random local port,
-//! speaking the agent protocol (DESIGN.md §4.1). Tests set what it
+//! speaking the agent protocol (docs/design/protocol.md). Tests set what it
 //! answers and read back what it was sent, so the client and the serve
 //! loop are tested over real HTTP. The real API is tested against the same
 //! `protocol` types in the `api` crate; the two meet in the end-to-end test.

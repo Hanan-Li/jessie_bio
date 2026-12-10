@@ -1,4 +1,4 @@
-//! Hashing files (DESIGN.md §4.1, local mode step 5).
+//! Hashing files (docs/design/agent.md §2, local mode step 5).
 //!
 //! Files are read in 1 MiB chunks, so a 50 GB BAM never sits in memory.
 //! Hashing is CPU work, not waiting, so it runs on tokio's blocking thread

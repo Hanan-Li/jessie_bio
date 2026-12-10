@@ -1,5 +1,5 @@
 //! Process supervision: run Nextflow and see it through to the end
-//! (DESIGN.md §4.1, local mode step 3).
+//! (docs/design/agent.md §2, local mode step 3).
 //!
 //! While the child runs, three things happen at once:
 //! - its stdout is copied, line by line, to `logs/stdout.log` (and the terminal)

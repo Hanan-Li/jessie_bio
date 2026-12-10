@@ -2,7 +2,7 @@
 
 **Status:** Draft v1, being built (§8 steps 1-8 done, see §11) · **Date:** 2026-11-28 · **Author:** David (with design assistance from Claude)
 
-The first web UI: what a scientist sees, built on the endpoints P0c already has (DESIGN.md §4.3) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
+The first web UI: what a scientist sees, built on the endpoints P0c already has (docs/design/api.md) plus the read endpoints listed in §6 below. Implementation follows the end-to-end CI test (P0c PR 6). Product intent (canvas, samplesheet builder, run monitor, reports) is in DESIGN.md §3; this document turns the parts that exist today into screens, and names what the API still lacks.
 
 ---
 
@@ -284,7 +284,7 @@ Written 2026-11-29, when David paused the build after step 6, so that it can be 
 
 What each step built, and why, is under "As built" in §10.
 
-**§8 is done.** Next is up to David: the known rough edges below, the Playwright test in CI, or the next slice of the product (run logs and result downloads, DESIGN.md §4.3).
+**§8 is done.** Next is up to David: the known rough edges below, the Playwright test in CI, or the next slice of the product (run logs and result downloads, docs/design/api.md).
 
 **After that:** not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
 

@@ -1,4 +1,4 @@
-//! Compute environments, agents and agent tokens (DESIGN.md §4.3, §8.3:
+//! Compute environments, agents and agent tokens (docs/design/api.md, docs/design/control-plane.md §3.3:
 //! "agents are not users").
 //!
 //! An agent proves who it is with a bearer token. The token is shown once,

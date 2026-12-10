@@ -1,4 +1,4 @@
-//! The control plane (DESIGN.md §4.3, §6): the HTTP API, the job queue
+//! The control plane (docs/design/api.md, docs/design/control-plane.md §1): the HTTP API, the job queue
 //! and its reaper, all backed by Postgres.
 //!
 //! - P0c PR 2, the skeleton: configuration, the database and its
@@ -100,7 +100,7 @@ struct Health {
     status: &'static str,
 }
 
-/// The reaper (DESIGN.md §6): every `every`, take back expired leases.
+/// The reaper (docs/design/control-plane.md §1): every `every`, take back expired leases.
 /// Runs until the process exits. An error is logged and retried on the
 /// next tick: a database blip mustn't stop reaping for good.
 pub async fn run_reaper(pool: PgPool, every: std::time::Duration) {

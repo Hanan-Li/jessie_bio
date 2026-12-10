@@ -1,4 +1,4 @@
-//! The agent's blob cache (DESIGN.md §4.1, "project files by digest").
+//! The agent's blob cache (docs/design/protocol.md §4, "project files by digest").
 //!
 //! A project's files arrive as blobs named by their digest. The cache keeps
 //! every blob it has verified, so a module shared by many projects (FastQC

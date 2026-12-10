@@ -1,4 +1,4 @@
-//! Who may call the UI endpoints (DESIGN.md §4.3, §8.3).
+//! Who may call the UI endpoints (docs/design/api.md, docs/design/control-plane.md §3.3).
 //!
 //! P0c has no user accounts: one **development token**, given to the API at
 //! startup (`--dev-token` or `JESSIE_DEV_TOKEN`), opens every `/api/*`

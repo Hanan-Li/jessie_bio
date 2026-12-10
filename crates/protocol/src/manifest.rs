@@ -1,4 +1,4 @@
-//! Manifests: how data crosses a job boundary (DESIGN.md §3.3).
+//! Manifests: how data crosses a job boundary (docs/design/compiler.md §2).
 //!
 //! A manifest lists the files behind one job input or output. It is a CSV
 //! file, because the generated Nextflow code reads it with `splitCsv`:

@@ -1,4 +1,4 @@
-//! Preflight: can this machine run jobs? (DESIGN.md §4.1, local mode step 1)
+//! Preflight: can this machine run jobs? (docs/design/agent.md §2, local mode step 1)
 //!
 //! Checks Java, Nextflow and (unless it's a stub run) Docker. The checks
 //! are independent, so they run at the same time.

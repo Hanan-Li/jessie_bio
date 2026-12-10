@@ -1,4 +1,4 @@
-//! Node specifications: the curated definition behind each palette entry (DESIGN.md §3.4).
+//! Node specifications: the curated definition behind each palette entry (docs/design/compiler.md §3).
 //!
 //! The canvas only says "use fastqc 0.1.0"; the spec says what that node's
 //! ports are and how it executes. Parameter schema and resource hints arrive
