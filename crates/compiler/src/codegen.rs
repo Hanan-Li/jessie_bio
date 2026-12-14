@@ -364,10 +364,10 @@ mod tests {
         assert_matches_expected(&project, "fastqc_multiqc");
         // Modules are copied verbatim from the library.
         assert_eq!(
-            project.files["modules/fastqc/0.1.0/main.nf"],
-            registry.module_source("fastqc", "0.1.0").unwrap()
+            project.files["modules/fastqc/0.2.0/main.nf"],
+            registry.module_source("fastqc", "0.2.0").unwrap()
         );
-        assert!(project.files.contains_key("modules/multiqc/0.1.0/main.nf"));
+        assert!(project.files.contains_key("modules/multiqc/0.2.0/main.nf"));
     }
 
     #[test]

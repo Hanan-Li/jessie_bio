@@ -132,24 +132,25 @@ async fn a_launched_run_is_leased_with_its_compiled_project(pool: PgPool) {
         [
             "job.json",
             "main.nf",
-            "modules/fastqc/0.1.0/main.nf",
-            "modules/multiqc/0.1.0/main.nf",
+            "modules/fastqc/0.2.0/main.nf",
+            "modules/multiqc/0.2.0/main.nf",
             "nextflow.config"
         ]
     );
     // The module blob is the one the node library published at startup:
-    // stored once, shared by every project that uses it.
+    // stored once, shared by every project that uses it (and by FastQC
+    // 0.1.0 and 0.2.0, whose module files are the same).
     let modules: i64 =
         sqlx::query_scalar("SELECT count(*) FROM node_specs n WHERE n.module_digest = $1")
             .bind(
-                tree.files["modules/fastqc/0.1.0/main.nf"]
+                tree.files["modules/fastqc/0.2.0/main.nf"]
                     .digest
                     .to_string(),
             )
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(modules, 1);
+    assert_eq!(modules, 2);
 
     // The job is pinned to the agent whose disk holds the reads.
     let pinned: Option<Uuid> =

@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn parses_params() {
-        // Parsing accepts parameters; validation decides whether they're allowed.
+        // Parsing accepts any parameters; validation checks them against the spec.
         let json = r#"{"nodes": [{"id": "a", "spec": "s", "version": "1",
                                    "params": {"title": "My report"}}], "edges": []}"#;
         let canvas = Canvas::from_json(json).unwrap();
@@ -91,7 +91,8 @@ mod tests {
 
     #[test]
     fn params_default_to_empty() {
-        let canvas = Canvas::from_json(FASTQC_MULTIQC).unwrap();
+        let json = r#"{"nodes": [{"id": "a", "spec": "s", "version": "1"}], "edges": []}"#;
+        let canvas = Canvas::from_json(json).unwrap();
         assert!(canvas.nodes[0].params.is_empty());
     }
 

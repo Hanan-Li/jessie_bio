@@ -135,7 +135,15 @@ mod tests {
             .iter()
             .map(|node| format!("{} {}", node.spec.id, node.spec.version))
             .collect();
-        assert_eq!(ids, vec!["fastqc 0.1.0", "multiqc 0.1.0"]);
+        assert_eq!(
+            ids,
+            vec![
+                "fastqc 0.1.0",
+                "fastqc 0.2.0",
+                "multiqc 0.1.0",
+                "multiqc 0.2.0"
+            ]
+        );
     }
 
     /// A one-node library in a temporary directory, deleted when dropped.
