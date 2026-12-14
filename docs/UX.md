@@ -286,6 +286,8 @@ What each step built, and why, is under "As built" in §10.
 
 **§8 is done.** Next is up to David: the known rough edges below, the Playwright test in CI, or the next slice of the product (run logs and result downloads, docs/design/api.md).
 
+**P1 M1, reports on the run page** (docs/design/reports.md §5): a step with reports shows "2 reports" on its graph card, and clicking a step scrolls to its job's card. The card lists reports by step (FastQC by sample, MultiQC by file name); one opens in a wide dialog with the sandboxed iframe and "Open in new tab". A failed job's card shows its logs, the console output first, its last 60 lines with "Show all". The run page still has step cards below the graph rather than §4.3's side panel; reports fit there for now.
+
 **After that:** not yet done from §8's testing line: the one Playwright test in the e2e CI job (launch from the UI, watch the stub run succeed). Component tests are few; the logic lives in pure modules with unit tests instead (`web/lib/builder/*`, `web/lib/launch/launch.ts`).
 
 **Known rough edges, for later:**

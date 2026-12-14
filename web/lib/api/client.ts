@@ -56,6 +56,25 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   throw errorFrom(response.status, json);
 }
 
+/**
+ * A file as text, with the token: how the run page reads a log. Logs are
+ * shown as text, never as HTML, so they need no sandboxed iframe.
+ */
+export async function apiText(path: string): Promise<string> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let response: Response;
+  try {
+    response = await fetch(path, { headers });
+  } catch {
+    throw new ApiError(0, "network_error", "Couldn't reach the server. Check your connection.");
+  }
+  const text = await response.text();
+  if (response.ok) return text;
+  throw errorFrom(response.status, parseJson(text));
+}
+
 function parseJson(text: string): unknown {
   if (text === "") return undefined;
   try {

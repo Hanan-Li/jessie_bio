@@ -8,7 +8,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 
-import { api } from "./client";
+import { api, apiText } from "./client";
 import type {
   ComputeEnvList,
   DatasetList,
@@ -17,6 +17,7 @@ import type {
   PipelineList,
   PipelineVersionView,
   PipelineView,
+  RunFileLink,
   RunList,
   RunState,
   RunView,
@@ -34,6 +35,8 @@ export const queryKeys = {
   allRuns: ["runs"] as const,
   runs: (state?: RunState) => ["runs", "list", state ?? "all"] as const,
   run: (id: string) => ["runs", id] as const,
+  runFileLink: (id: string) => ["run-files", id, "link"] as const,
+  runFileText: (id: string) => ["run-files", id, "text"] as const,
 };
 
 export function usePipelines() {
@@ -125,5 +128,29 @@ export function useRun(id: string) {
       const live = run?.state === "running" || run?.jobs.some((job) => job.state === "leased");
       return live ? RUN_POLL_MS : false;
     },
+  });
+}
+
+/**
+ * A signed link to a report, for its iframe (docs/design/reports.md §4).
+ * A link works for 10 minutes; one younger than 5 is reused, so reopening
+ * a report is instant and a link is never used near its expiry.
+ */
+export function useRunFileLink(id: string) {
+  return useQuery({
+    queryKey: queryKeys.runFileLink(id),
+    queryFn: () =>
+      api<RunFileLink>(`/api/run-files/${encodeURIComponent(id)}/link`, { method: "POST" }),
+    staleTime: 5 * 60_000,
+    gcTime: 5 * 60_000,
+  });
+}
+
+/** A log's text. Uploaded files never change, so it is fetched once. */
+export function useRunFileText(id: string) {
+  return useQuery({
+    queryKey: queryKeys.runFileText(id),
+    queryFn: () => apiText(`/api/run-files/${encodeURIComponent(id)}/content`),
+    staleTime: Infinity,
   });
 }
