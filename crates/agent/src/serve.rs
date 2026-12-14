@@ -361,6 +361,7 @@ fn failure(status: JobStatus, warnings: Vec<String>) -> JobResult {
         tasks: vec![],
         outputs: vec![],
         warnings,
+        logs: vec![],
     }
 }
 

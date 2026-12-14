@@ -107,7 +107,9 @@ auth="Authorization: Bearer $JESSIE_DEV_TOKEN"
 
 say "start the API on $api_url"
 # The API reads `nodes/` relative to where it starts, and applies the
-# database migrations as it starts.
+# database migrations as it starts. Uploaded reports and logs are kept
+# with the rest of this script's state.
+export JESSIE_FILES_DIR="$state/files"
 (cd "$repo" && exec setsid "$api") > "$state/logs/api.log" 2>&1 &
 pids+=($!)
 wait_for "$api_url/healthz" "$state/logs/api.log" "${pids[-1]}"

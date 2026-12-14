@@ -24,6 +24,30 @@ pub struct JobResult {
     /// file it couldn't parse (then `tasks` is empty).
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Logs the agent uploaded for a job that failed or timed out
+    /// (docs/design/reports.md §1). Added in P1: older agents send none.
+    #[serde(default)]
+    pub logs: Vec<LogFile>,
+}
+
+/// The largest report file an agent uploads (docs/design/reports.md §1),
+/// the same as the control plane's limit on a result body. Larger reports
+/// stay on the agent's disk.
+pub const REPORT_UPLOAD_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// Logs larger than this upload only their last this-many bytes: the end
+/// of a log is where the error is.
+pub const LOG_UPLOAD_LIMIT: u64 = 8 * 1024 * 1024;
+
+/// A log file uploaded for this job attempt. The bytes went up before the
+/// result, by digest; this names them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogFile {
+    /// What the log is, shown in the UI: `stdout.log` (Nextflow's console
+    /// output) or `nextflow.log` (its debug log).
+    pub name: String,
+    pub size: u64,
+    pub digest: Digest,
 }
 
 /// No fallback: the control plane acts on this (retry, unblock, fail), so a
@@ -135,6 +159,11 @@ mod tests {
                 }],
             }],
             warnings: vec![],
+            logs: vec![LogFile {
+                name: "nextflow.log".to_string(),
+                size: 10,
+                digest: Digest::from_bytes(HashAlgorithm::Sha256, &[1; 32]).unwrap(),
+            }],
         };
 
         let json = serde_json::to_value(&result).unwrap();
@@ -153,6 +182,16 @@ mod tests {
             format!("sha256:{}", "00".repeat(32))
         );
         assert_eq!(serde_json::from_value::<JobResult>(json).unwrap(), result);
+    }
+
+    #[test]
+    fn a_result_without_logs_still_reads() {
+        // What an agent from before P1 sends.
+        let json = serde_json::json!({
+            "status": { "status": "succeeded" }, "tasks": [], "outputs": []
+        });
+        let result: JobResult = serde_json::from_value(json).unwrap();
+        assert!(result.logs.is_empty());
     }
 
     #[test]

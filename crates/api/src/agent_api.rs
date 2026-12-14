@@ -4,6 +4,8 @@
 //! ```text
 //! POST /api/agent/lease                  LeaseRequest     → LeaseResponse, or 204
 //! POST /api/agent/jobs/{id}/heartbeat    HeartbeatRequest → HeartbeatReply, or 409
+//! PUT  /api/agent/jobs/{id}/files/{digest}?attempt=N
+//!                                        the file's bytes → 204, 409 or 422
 //! POST /api/agent/jobs/{id}/result       ResultReport     → 200, or 409
 //! GET  /api/agent/blobs/{digest}                          → the blob's bytes, or 404
 //! ```
@@ -12,17 +14,19 @@
 //! before the handler runs; the queue then scopes each call to that
 //! agent's own leases and compute environment.
 
-use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::body::Bytes;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use protocol::digest::Digest;
+use protocol::digest::{Digest, digest_bytes};
 use protocol::lease::{HeartbeatReply, HeartbeatRequest, LeaseRequest, ResultReport};
+use protocol::result::REPORT_UPLOAD_LIMIT;
 use protocol::version::FormatVersion;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::AppState;
@@ -30,6 +34,7 @@ use crate::agents::Agent;
 use crate::blobs;
 use crate::error::ApiError;
 use crate::queue::{self, Completion};
+use crate::run_files;
 
 /// The largest result body accepted. axum's default for JSON bodies is
 /// 2 MB, and a `JobResult` lists every task (about 200 bytes each), so a
@@ -48,7 +53,68 @@ pub fn routes() -> Router<AppState> {
             "/api/agent/jobs/{id}/result",
             post(result).layer(DefaultBodyLimit::max(RESULT_BODY_LIMIT)),
         )
+        .route(
+            "/api/agent/jobs/{id}/files/{digest}",
+            put(upload).layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT)),
+        )
         .route("/api/agent/blobs/{digest}", get(blob))
+}
+
+/// The largest file an agent may upload: a little over the agent's own cap
+/// (`REPORT_UPLOAD_LIMIT`), which is the real limit; this one protects the
+/// server from a client that ignores it.
+pub const UPLOAD_BODY_LIMIT: usize = REPORT_UPLOAD_LIMIT as usize;
+
+#[derive(Deserialize)]
+struct UploadQuery {
+    attempt: u32,
+}
+
+/// Upload a report or log, before the result names it
+/// (docs/design/reports.md §2). Scoped to the lease like a heartbeat;
+/// the body must hash to the digest in the path, so a truncated or
+/// corrupted upload is never stored. Idempotent: a retry is harmless.
+async fn upload(
+    State(state): State<AppState>,
+    agent: Agent,
+    path: Result<Path<(Uuid, String)>, PathRejection>,
+    query: Result<Query<UploadQuery>, QueryRejection>,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    let Path((job_id, digest)) = path?;
+    let Query(UploadQuery { attempt }) = query.map_err(|rejection| {
+        ApiError::client(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            rejection.body_text(),
+        )
+    })?;
+    let digest: Digest = digest
+        .parse()
+        .map_err(|error| ApiError::client(StatusCode::BAD_REQUEST, "invalid_request", error))?;
+    if !run_files::holds_lease(&state.pool, &agent, job_id, attempt).await? {
+        return Err(lease_lost());
+    }
+    // Hash with the algorithm the digest names. `body` is `Bytes`, a
+    // reference-counted buffer: borrowing it as `&[u8]` copies nothing.
+    let actual = digest_bytes(digest.algorithm(), &body);
+    if actual != digest {
+        return Err(ApiError::client(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "digest_mismatch",
+            format!("the body hashes to {actual}, not {digest}: upload it again"),
+        ));
+    }
+    state.files.put(&digest, &body).await?;
+    run_files::record_upload(
+        &state.pool,
+        job_id,
+        attempt,
+        &digest.to_string(),
+        body.len() as u64,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn lease_lost() -> ApiError {
@@ -154,10 +220,14 @@ async fn blob(
 mod tests {
     use axum::http::{StatusCode, header};
     use protocol::blob::{BlobRef, Tree};
+    use protocol::digest::digest_bytes;
+    use protocol::job::JobOutput;
     use protocol::lease::LeaseResponse;
-    use protocol::result::{JobStatus, TaskRecord, TaskStatus};
+    use protocol::result::{JobStatus, LogFile, OutputFile, OutputResult, TaskRecord, TaskStatus};
+    use protocol::types::{Cardinality, SemanticType};
     use serde_json::{Value, json};
     use sqlx::PgPool;
+    use uuid::Uuid;
 
     use crate::AppState;
     use crate::testing::{self, *};
@@ -434,5 +504,264 @@ mod tests {
         )
         .await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    }
+
+    /// A FastQC job whose interface also has the `html` report output, as
+    /// the real FastQC spec does. Returns the run and the lease's job id.
+    async fn lease_fastqc_with_report(pool: &PgPool, agent: &TestAgent) -> (Uuid, String) {
+        let tree = store_project(pool, "fastqc").await;
+        let mut job = fastqc_job(&tree);
+        job.interface.outputs.push(JobOutput {
+            name: "fastqc_1__html".to_string(),
+            node: "fastqc_1".to_string(),
+            port: "html".to_string(),
+            cardinality: Cardinality::PerSample,
+            ty: SemanticType::HtmlReport,
+        });
+        let run_id = launch(pool, vec![job]).await;
+        let reply = call(pool, "POST", "/api/agent/lease", Some(&agent.token), poll()).await;
+        let lease: LeaseResponse = serde_json::from_slice(&reply.bytes).unwrap();
+        (run_id, lease.lease.job_id)
+    }
+
+    /// The `fastqc_1__html` output, one report for `gut` with these bytes.
+    fn html_output(bytes: &[u8]) -> OutputResult {
+        OutputResult {
+            name: "fastqc_1__html".to_string(),
+            cardinality: Cardinality::PerSample,
+            ty: SemanticType::HtmlReport,
+            manifest: "outputs/fastqc_1__html.csv".to_string(),
+            files: vec![OutputFile {
+                sample: Some("gut".to_string()),
+                path: "/runs/r1/results/fastqc_1__html/gut/gut_1_fastqc.html".to_string(),
+                size: bytes.len() as u64,
+                digest: digest_bytes(SHA, bytes),
+            }],
+        }
+    }
+
+    async fn upload(
+        state: &AppState,
+        agent: &TestAgent,
+        job: &str,
+        attempt: u32,
+        bytes: &[u8],
+    ) -> Reply {
+        let digest = digest_bytes(SHA, bytes);
+        call_bytes(
+            state,
+            "PUT",
+            &format!("/api/agent/jobs/{job}/files/{digest}?attempt={attempt}"),
+            Some(&agent.token),
+            bytes.to_vec(),
+        )
+        .await
+    }
+
+    async fn run_files(
+        pool: &PgPool,
+        run_id: Uuid,
+    ) -> Vec<(String, Option<String>, Option<String>, String, String)> {
+        sqlx::query_as(
+            "SELECT kind, node, sample, name, media_type FROM run_files
+             WHERE run_id = $1 ORDER BY kind DESC, name",
+        )
+        .bind(run_id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn uploaded_reports_and_logs_are_stored_and_linked_to_the_run(pool: PgPool) {
+        let agent = setup(&pool).await;
+        let state = bare_state(&pool);
+        let (run_id, job) = lease_fastqc_with_report(&pool, &agent).await;
+        let html = b"<html>gut</html>";
+        let log = b"ERROR ~ boom";
+
+        assert_eq!(
+            upload(&state, &agent, &job, 1, html).await.status,
+            StatusCode::NO_CONTENT
+        );
+        // A retry of the same upload is harmless.
+        assert_eq!(
+            upload(&state, &agent, &job, 1, html).await.status,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            upload(&state, &agent, &job, 1, log).await.status,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            state
+                .files
+                .get(&digest_bytes(SHA, html))
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(&html[..])
+        );
+
+        let mut result = fastqc_succeeded("fastqc_1__zip");
+        result.outputs.push(html_output(html));
+        result.logs = vec![LogFile {
+            name: "nextflow.log".to_string(),
+            size: log.len() as u64,
+            digest: digest_bytes(SHA, log),
+        }];
+        let reply = testing::call(
+            &state,
+            "POST",
+            &format!("/api/agent/jobs/{job}/result"),
+            Some(&agent.token),
+            Some(json!({ "attempt": 1, "result": result })),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::OK, "{}", reply.json());
+
+        // The report, with its step and sample; the log. The zip output
+        // isn't a report, so it isn't linked even though it has a digest.
+        assert_eq!(
+            run_files(&pool, run_id).await,
+            vec![
+                (
+                    "report".to_string(),
+                    Some("fastqc_1".to_string()),
+                    Some("gut".to_string()),
+                    "gut_1_fastqc.html".to_string(),
+                    "text/html; charset=utf-8".to_string(),
+                ),
+                (
+                    "log".to_string(),
+                    None,
+                    None,
+                    "nextflow.log".to_string(),
+                    "text/plain; charset=utf-8".to_string(),
+                ),
+            ]
+        );
+    }
+
+    /// A report the agent couldn't upload (too large, or the upload failed)
+    /// is skipped; the result is still accepted.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_report_that_was_not_uploaded_is_not_linked(pool: PgPool) {
+        let agent = setup(&pool).await;
+        let state = bare_state(&pool);
+        let (run_id, job) = lease_fastqc_with_report(&pool, &agent).await;
+        // Something else was uploaded, so this isn't "no uploads at all".
+        assert_eq!(
+            upload(&state, &agent, &job, 1, b"other").await.status,
+            StatusCode::NO_CONTENT
+        );
+
+        let mut result = fastqc_succeeded("fastqc_1__zip");
+        result
+            .outputs
+            .push(html_output(b"<html>never uploaded</html>"));
+        let reply = testing::call(
+            &state,
+            "POST",
+            &format!("/api/agent/jobs/{job}/result"),
+            Some(&agent.token),
+            Some(json!({ "attempt": 1, "result": result })),
+        )
+        .await;
+        assert_eq!(reply.json(), json!({ "job_state": "succeeded" }));
+        assert!(run_files(&pool, run_id).await.is_empty());
+    }
+
+    /// An upload must hash to its digest, and only the lease holder's
+    /// current attempt may upload.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn uploads_are_verified_and_scoped_to_the_lease(pool: PgPool) {
+        let agent = setup(&pool).await;
+        let other = create_agent(&pool, ENV, "other").await;
+        let state = bare_state(&pool);
+        let (_, job) = lease_fastqc_with_report(&pool, &agent).await;
+
+        // Bytes that don't match the digest in the path.
+        let digest = digest_bytes(SHA, b"what was promised");
+        let reply = call_bytes(
+            &state,
+            "PUT",
+            &format!("/api/agent/jobs/{job}/files/{digest}?attempt=1"),
+            Some(&agent.token),
+            b"what arrived".to_vec(),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reply.json()["error"]["code"], "digest_mismatch");
+        assert_eq!(state.files.get(&digest).await.unwrap(), None);
+
+        // Another agent, and a stale attempt.
+        let reply = upload(&state, &other, &job, 1, b"x").await;
+        assert_eq!(reply.status, StatusCode::CONFLICT);
+        assert_eq!(reply.json()["error"]["code"], "lease_lost");
+        assert_eq!(
+            upload(&state, &agent, &job, 2, b"x").await.status,
+            StatusCode::CONFLICT
+        );
+
+        // A missing attempt, and a malformed digest.
+        let reply = call_bytes(
+            &state,
+            "PUT",
+            &format!("/api/agent/jobs/{job}/files/{digest}"),
+            Some(&agent.token),
+            b"x".to_vec(),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+        assert_eq!(reply.json()["error"]["code"], "invalid_request");
+        let reply = call_bytes(
+            &state,
+            "PUT",
+            &format!("/api/agent/jobs/{job}/files/sha256:nothex?attempt=1"),
+            Some(&agent.token),
+            b"x".to_vec(),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+
+        // Nothing was recorded for any of them.
+        let uploads: i64 = sqlx::query_scalar("SELECT count(*) FROM job_uploads")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(uploads, 0);
+    }
+
+    /// A result can only link files uploaded for its own job and attempt:
+    /// naming a digest someone else uploaded links nothing.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_result_cannot_link_files_uploaded_by_another_job(pool: PgPool) {
+        let agent = setup(&pool).await;
+        let state = bare_state(&pool);
+        let html = b"<html>another project's report</html>";
+        // Stored by some other job: the bytes are in the store.
+        state
+            .files
+            .put(&digest_bytes(SHA, html), html)
+            .await
+            .unwrap();
+
+        let (run_id, job) = lease_fastqc_with_report(&pool, &agent).await;
+        assert_eq!(
+            upload(&state, &agent, &job, 1, b"own").await.status,
+            StatusCode::NO_CONTENT
+        );
+        let mut result = fastqc_succeeded("fastqc_1__zip");
+        result.outputs.push(html_output(html));
+        testing::call(
+            &state,
+            "POST",
+            &format!("/api/agent/jobs/{job}/result"),
+            Some(&agent.token),
+            Some(json!({ "attempt": 1, "result": result })),
+        )
+        .await;
+        assert!(run_files(&pool, run_id).await.is_empty());
     }
 }

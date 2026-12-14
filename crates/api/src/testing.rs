@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use crate::agents::{self, Agent, NewComputeEnv};
 use crate::blobs::store_tree;
+use crate::files::FileStore;
 use crate::queue::{JobKind, NewJob, NewRun, enqueue_run};
 use crate::users::dev_token_digest;
 use crate::{AppState, app, node_library};
@@ -42,7 +43,16 @@ pub fn bare_state(pool: &PgPool) -> AppState {
         pool: pool.clone(),
         registry: Arc::new(SpecRegistry::default()),
         dev_token: None,
+        files: test_files(),
     }
+}
+
+/// A file store in a fresh directory under the system's temp directory.
+/// Left behind after the test (like the test databases sqlx creates), so
+/// a failing test's files can be inspected.
+pub fn test_files() -> FileStore {
+    let dir = std::env::temp_dir().join(format!("jessie-api-files-{}", Uuid::new_v4()));
+    FileStore::local(dir).unwrap()
 }
 
 /// State as the server builds it: the repo's node library published and
@@ -54,6 +64,7 @@ pub async fn ui_state(pool: &PgPool) -> AppState {
         pool: pool.clone(),
         registry: Arc::new(node_library::load_registry(pool).await.unwrap()),
         dev_token: Some(dev_token_digest(DEV_TOKEN)),
+        files: test_files(),
     }
 }
 
@@ -89,10 +100,29 @@ pub async fn call(
         }
         None => Body::empty(),
     };
-    let response = app(state.clone())
-        .oneshot(request.body(body).unwrap())
-        .await
-        .unwrap();
+    send(state, request.body(body).unwrap()).await
+}
+
+/// Call the API with a raw body, as an agent uploads a file.
+pub async fn call_bytes(
+    state: &AppState,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Vec<u8>,
+) -> Reply {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/octet-stream");
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    send(state, request.body(Body::from(body)).unwrap()).await
+}
+
+async fn send(state: &AppState, request: Request<Body>) -> Reply {
+    let response = app(state.clone()).oneshot(request).await.unwrap();
     let status = response.status();
     let headers = response.headers().clone();
     let bytes = response
@@ -332,6 +362,7 @@ pub fn result(status: JobStatus) -> JobResult {
         tasks: vec![],
         outputs: vec![],
         warnings: vec![],
+        logs: vec![],
     }
 }
 
