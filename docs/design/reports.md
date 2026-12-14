@@ -27,21 +27,14 @@ agent                                               control plane
 1. **Upload first, then report.** The result is the agent's last word on a job, and once it is accepted the lease is gone, so nothing can be sent after it. Uploading first also lets the control plane check the result against what arrived, in the result's own transaction.
 2. **Scoped to the lease**, like heartbeats and results (api.md): the call is accepted only from the agent holding the job's current lease, for the current `attempt` (in the query string, since the body is the file). The control plane hashes the body and refuses it (`422`) if the digest doesn't match: a truncated or corrupted upload is never stored. Bodies over 64 MiB are refused before they are read.
 3. **Idempotent.** Storing a digest that is already stored is a no-op, so a retried upload (a timeout after the bytes arrived) is harmless, and two samples with identical reports are stored once. Each upload is recorded in `job_uploads (job_id, attempt, digest, size)`.
-4. **The result links them.** `JobResult` gains `logs: [{ name, size, digest }]` (`#[serde(default)]`, so older agents and older control planes keep working, protocol.md §6). When the result is accepted, each report output file and each log whose digest was uploaded *for this job and attempt* becomes a row in `run_files`. A digest that wasn't uploaded is skipped, not refused: a report that failed to upload must not fail a run whose science succeeded, and the agent has already added a warning. Requiring the upload to belong to the same attempt means an agent can never attach another project's stored file to its run by naming its digest.
+4. **The result links them.** `JobResult` gains `logs: [{ name, size, digest }]` (`#[serde(default)]`, so older agents and older control planes keep working, protocol.md §6). When the result is accepted, each file of a report output (which outputs are reports, and their steps, comes from the job's interface written at launch, not from the agent's claims) and each log whose digest was uploaded *for this job and attempt* becomes a row in `run_files`. A digest that wasn't uploaded is skipped, not refused: a report that failed to upload must not fail a run whose science succeeded, and the agent has already added a warning. Requiring the upload to belong to the same attempt means an agent can never attach another project's stored file to its run by naming its digest.
 5. **Heartbeats continue** during uploads, as they already do until the result is accepted (agent.md §3), so a slow upload never loses the lease.
 
 Upload failures are retried a few times with backoff, then given up with a warning; the result is posted either way. A control plane too old to know the endpoint answers `404`, which the agent treats the same way.
 
 ## 3. Storage
 
-A small trait in `crates/api`, so the backend can change without touching the endpoints:
-
-```rust
-trait FileStore {
-    async fn put(&self, digest: &Digest, bytes: Bytes) -> anyhow::Result<()>;
-    async fn get(&self, digest: &Digest) -> anyhow::Result<Option<Bytes>>;
-}
-```
+A small interface in `crates/api` (`files.rs`), so the backend can change without touching the endpoints: `FileStore` with `put(digest, bytes)` and `get(digest)`. It is an enum with one variant per backend rather than a trait: the list of backends is short and closed, adding S3 makes the compiler point at every `match` that must handle it, and Rust can't yet put async trait methods behind a `dyn` pointer without a helper crate.
 
 - **Local directory** (development and single-machine installs): `JESSIE_FILES_DIR`, laid out like the agent's blob cache (`sha256/<2 hex>/<rest>`): write to a temporary file in the store's own `tmp/`, then rename into place, so a half-written file is never visible. `scripts/dev.sh` and `scripts/e2e.sh` set it.
 - **S3** later, behind the same trait; `get` can then become a presigned redirect. Long term agents write outputs to S3 themselves (DESIGN.md §3.7), and this store is where those reports will be read from.
@@ -49,7 +42,7 @@ trait FileStore {
 
 Files are held in memory while hashed and stored (at most 64 MiB); streaming can come with S3. Nothing is deleted in P1 (no retention work, DESIGN.md §10): uploads from an attempt that was later retried stay stored but unlinked.
 
-**`run_files`**, one row per report or log of a run: `id`, `run_id`, `job_id`, `kind` (`report` or `log`), `node`, `output` (the port, for reports), `sample` (for per-sample reports), `name` (the file name, e.g. `gut_1_fastqc.html`, or `nextflow.log`), `media_type`, `digest`, `size`. The media type comes from the file name (`.html` is `text/html`, logs are `text/plain`, anything else `application/octet-stream`).
+**`run_files`**, one row per report or log of a run: `id`, `run_id`, `job_id`, `attempt`, `kind` (`report` or `log`), `node` and `output` (the step and port, for reports; a log belongs to the whole job, which may run several steps), `sample` (for per-sample reports), `name` (the file name, e.g. `gut_1_fastqc.html`, or `nextflow.log`), `media_type`, `digest`, `size`. The media type comes from the file name (`.html` is `text/html`, logs are `text/plain`, anything else `application/octet-stream`).
 
 ## 4. Showing reports in the browser
 
