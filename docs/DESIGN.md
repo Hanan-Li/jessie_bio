@@ -105,6 +105,8 @@ Every figure is traceable to the exact run, parameters, node versions, and input
 - **Results live on the canvas.** The run page's graph is the results view: each step card shows a thumbnail of its report, and selecting the step opens the full report with its parameters and inputs in the side panel. A list of a run's results is a secondary index; a project-wide gallery comes with projects.
 - **P1 uses nf-core's plots as they are.** The shinyngs modules emit PNG plus Plotly HTML, not Vega-Lite; P1 shows them through the sandboxed iframe. The DE results table (a TSV from DESeq2) is rendered by the platform as a sortable, searchable table. Platform-owned Vega-Lite plots can come later, if the nf-core ones look out of place.
 
+How it is built (the upload, storage, the sandbox and signed links, the run page): [design/reports.md](design/reports.md).
+
 ### 3.8 Interactive analysis (v1 approach)
 
 No hosted notebooks in v1. Instead, **analysis nodes** are cheap to re-run: a scientist tweaks a p-value threshold on a plot node and only the affected downstream sub-DAG re-executes (§5), targeting sub-30-second re-render. Hosted notebooks are a possible later phase; "export and analyze elsewhere" always works via export.
@@ -294,7 +296,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 
 *Milestones* (decided 2026-12-09). Each one runs end to end on a developer's machine, and plans are expected to be refined while building and testing:
 
-1. **M1 Reports plumbing:** agents upload report outputs; FastQC and MultiQC shown on the run graph in the sandboxed iframe; failed runs upload their Nextflow log.
+1. **M1 Reports plumbing:** agents upload report outputs; FastQC and MultiQC shown on the run graph in the sandboxed iframe; failed runs upload their Nextflow log. Designed in design/reports.md, built in the order of its §6.
 2. **M2 Parameters:** typed parameters in specs, `ext.args` codegen, inspector forms; export-as-Nextflow.
 3. **M3 Quantification:** references (§5.3), fastp, Salmon index and quant, `single_end` in `meta`, containers pinned by digest; the first half of the "Standard RNA-seq" template.
 4. **M4 Samplesheet builder:** the inventory flow with agent data roots, sample metadata columns, the grid; replaces `register-dataset.sh`.
