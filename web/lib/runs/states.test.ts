@@ -32,6 +32,7 @@ function job(overrides: Partial<JobView>): JobView {
     tasks: [],
     warnings: [],
     outputs: [],
+    files: [],
     ...overrides,
   };
 }

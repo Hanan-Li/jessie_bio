@@ -221,10 +221,8 @@ mod tests {
     use axum::http::{StatusCode, header};
     use protocol::blob::{BlobRef, Tree};
     use protocol::digest::digest_bytes;
-    use protocol::job::JobOutput;
     use protocol::lease::LeaseResponse;
-    use protocol::result::{JobStatus, LogFile, OutputFile, OutputResult, TaskRecord, TaskStatus};
-    use protocol::types::{Cardinality, SemanticType};
+    use protocol::result::{JobStatus, LogFile, TaskRecord, TaskStatus};
     use serde_json::{Value, json};
     use sqlx::PgPool;
     use uuid::Uuid;
@@ -504,58 +502,6 @@ mod tests {
         )
         .await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND);
-    }
-
-    /// A FastQC job whose interface also has the `html` report output, as
-    /// the real FastQC spec does. Returns the run and the lease's job id.
-    async fn lease_fastqc_with_report(pool: &PgPool, agent: &TestAgent) -> (Uuid, String) {
-        let tree = store_project(pool, "fastqc").await;
-        let mut job = fastqc_job(&tree);
-        job.interface.outputs.push(JobOutput {
-            name: "fastqc_1__html".to_string(),
-            node: "fastqc_1".to_string(),
-            port: "html".to_string(),
-            cardinality: Cardinality::PerSample,
-            ty: SemanticType::HtmlReport,
-        });
-        let run_id = launch(pool, vec![job]).await;
-        let reply = call(pool, "POST", "/api/agent/lease", Some(&agent.token), poll()).await;
-        let lease: LeaseResponse = serde_json::from_slice(&reply.bytes).unwrap();
-        (run_id, lease.lease.job_id)
-    }
-
-    /// The `fastqc_1__html` output, one report for `gut` with these bytes.
-    fn html_output(bytes: &[u8]) -> OutputResult {
-        OutputResult {
-            name: "fastqc_1__html".to_string(),
-            cardinality: Cardinality::PerSample,
-            ty: SemanticType::HtmlReport,
-            manifest: "outputs/fastqc_1__html.csv".to_string(),
-            files: vec![OutputFile {
-                sample: Some("gut".to_string()),
-                path: "/runs/r1/results/fastqc_1__html/gut/gut_1_fastqc.html".to_string(),
-                size: bytes.len() as u64,
-                digest: digest_bytes(SHA, bytes),
-            }],
-        }
-    }
-
-    async fn upload(
-        state: &AppState,
-        agent: &TestAgent,
-        job: &str,
-        attempt: u32,
-        bytes: &[u8],
-    ) -> Reply {
-        let digest = digest_bytes(SHA, bytes);
-        call_bytes(
-            state,
-            "PUT",
-            &format!("/api/agent/jobs/{job}/files/{digest}?attempt={attempt}"),
-            Some(&agent.token),
-            bytes.to_vec(),
-        )
-        .await
     }
 
     async fn run_files(

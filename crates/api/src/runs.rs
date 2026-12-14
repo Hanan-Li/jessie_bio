@@ -3,7 +3,7 @@
 //! ```text
 //! POST /api/runs             { pipeline_version_id, compute_env, inputs }  → 201 { run_id }
 //! GET  /api/runs?state=       → the newest runs (`list.rs`)
-//! GET  /api/runs/{id}        → the run, its jobs, their tasks and outputs
+//! GET  /api/runs/{id}        → the run, its jobs, their tasks, outputs, reports and logs
 //! POST /api/runs/{id}/cancel → 200, or 409 if the run already finished
 //! ```
 //!
@@ -39,6 +39,7 @@ use crate::blobs::store_tree;
 use crate::error::{ApiError, ErrorBody};
 use crate::pipelines;
 use crate::queue::{self, JobKind, JobState, NewJob, NewRun, RunState};
+use crate::run_files::{self, RunFileView};
 use crate::users::User;
 
 mod list;
@@ -466,6 +467,10 @@ struct JobView {
     tasks: Vec<TaskView>,
     warnings: Vec<String>,
     outputs: Vec<OutputView>,
+    /// Reports and logs uploaded by the job's agent
+    /// (docs/design/reports.md): open them through
+    /// `POST /api/run-files/{id}/link`.
+    files: Vec<RunFileView>,
 }
 
 /// A task as the run monitor shows it: the essentials of a `TaskRecord`.
@@ -598,6 +603,8 @@ async fn status(
         });
     }
 
+    let mut files = run_files::for_run(pool, run_id).await?;
+
     let compute_env = rows.first().map(|row| row.9.clone());
     let jobs = rows
         .into_iter()
@@ -654,6 +661,7 @@ async fn status(
                     // `remove` takes the job's outputs out of the map, so
                     // they move into the view instead of being copied.
                     outputs: outputs.remove(&id).unwrap_or_default(),
+                    files: files.remove(&id).unwrap_or_default(),
                 })
             },
         )

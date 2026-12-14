@@ -19,7 +19,7 @@ use tower::ServiceExt;
 use protocol::blob::BlobRef;
 use protocol::digest::{HashAlgorithm, digest_bytes};
 use protocol::job::{InputSource, JobId, JobInput, JobInterface, JobOutput};
-use protocol::lease::{InputFile, ResolvedInput};
+use protocol::lease::{InputFile, LeaseResponse, ResolvedInput};
 use protocol::result::{JobResult, JobStatus, OutputFile, OutputResult};
 use protocol::types::{Cardinality, SemanticType};
 use protocol::version::FormatVersion;
@@ -29,6 +29,7 @@ use uuid::Uuid;
 use crate::agents::{self, Agent, NewComputeEnv};
 use crate::blobs::store_tree;
 use crate::files::FileStore;
+use crate::links::LinkKey;
 use crate::queue::{JobKind, NewJob, NewRun, enqueue_run};
 use crate::users::dev_token_digest;
 use crate::{AppState, app, node_library};
@@ -44,6 +45,7 @@ pub fn bare_state(pool: &PgPool) -> AppState {
         registry: Arc::new(SpecRegistry::default()),
         dev_token: None,
         files: test_files(),
+        link_key: LinkKey::from_secret("link key for tests"),
     }
 }
 
@@ -65,6 +67,7 @@ pub async fn ui_state(pool: &PgPool) -> AppState {
         registry: Arc::new(node_library::load_registry(pool).await.unwrap()),
         dev_token: Some(dev_token_digest(DEV_TOKEN)),
         files: test_files(),
+        link_key: LinkKey::from_secret("link key for tests"),
     }
 }
 
@@ -382,4 +385,63 @@ pub fn fastqc_succeeded(output_name: &str) -> JobResult {
         }],
     }];
     result
+}
+
+/// A FastQC job whose interface also has the `html` report output, as
+/// the real FastQC spec does. Returns the run and the lease's job id.
+pub async fn lease_fastqc_with_report(pool: &PgPool, agent: &TestAgent) -> (Uuid, String) {
+    let tree = store_project(pool, "fastqc").await;
+    let mut job = fastqc_job(&tree);
+    job.interface.outputs.push(JobOutput {
+        name: "fastqc_1__html".to_string(),
+        node: "fastqc_1".to_string(),
+        port: "html".to_string(),
+        cardinality: Cardinality::PerSample,
+        ty: SemanticType::HtmlReport,
+    });
+    let run_id = launch(pool, vec![job]).await;
+    let reply = call(
+        &bare_state(pool),
+        "POST",
+        "/api/agent/lease",
+        Some(&agent.token),
+        Some(json!({ "agent_version": "0.1.0" })),
+    )
+    .await;
+    let lease: LeaseResponse = serde_json::from_slice(&reply.bytes).unwrap();
+    (run_id, lease.lease.job_id)
+}
+
+/// The `fastqc_1__html` output, one report for `gut` with these bytes.
+pub fn html_output(bytes: &[u8]) -> OutputResult {
+    OutputResult {
+        name: "fastqc_1__html".to_string(),
+        cardinality: Cardinality::PerSample,
+        ty: SemanticType::HtmlReport,
+        manifest: "outputs/fastqc_1__html.csv".to_string(),
+        files: vec![OutputFile {
+            sample: Some("gut".to_string()),
+            path: "/runs/r1/results/fastqc_1__html/gut/gut_1_fastqc.html".to_string(),
+            size: bytes.len() as u64,
+            digest: digest_bytes(SHA, bytes),
+        }],
+    }
+}
+
+pub async fn upload(
+    state: &AppState,
+    agent: &TestAgent,
+    job: &str,
+    attempt: u32,
+    bytes: &[u8],
+) -> Reply {
+    let digest = digest_bytes(SHA, bytes);
+    call_bytes(
+        state,
+        "PUT",
+        &format!("/api/agent/jobs/{job}/files/{digest}?attempt={attempt}"),
+        Some(&agent.token),
+        bytes.to_vec(),
+    )
+    .await
 }

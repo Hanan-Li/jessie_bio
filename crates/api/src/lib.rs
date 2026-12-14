@@ -14,8 +14,9 @@
 //!   palette (`node_specs`), reading pipelines and their versions back,
 //!   and saving a layout with a version (`pipelines`).
 //! - P1 M1, reports (docs/design/reports.md): the file store (`files`),
-//!   the agent's upload endpoint (`agent_api`), and linking uploads to
-//!   runs (`run_files`).
+//!   the agent's upload endpoint (`agent_api`), linking uploads to runs,
+//!   and serving them to the UI sandboxed, with signed links (`run_files`,
+//!   `links`).
 
 /// The database formats timestamps, so every one in the API looks the same
 /// (RFC 3339, UTC, milliseconds), without a date-time library here.
@@ -40,6 +41,7 @@ pub mod compute;
 pub mod datasets;
 pub mod error;
 pub mod files;
+pub mod links;
 pub mod node_library;
 pub mod node_specs;
 pub mod openapi;
@@ -63,6 +65,7 @@ use sqlx::PgPool;
 
 use crate::error::ApiError;
 use crate::files::FileStore;
+use crate::links::LinkKey;
 
 /// The migrations in `migrations/`, compiled into the binary, so a deployed
 /// API brings its own schema and needs no separate migration tool.
@@ -89,6 +92,8 @@ pub struct AppState {
     /// Uploaded reports and logs (`files`, docs/design/reports.md §3).
     /// Cheap to clone: a path.
     pub files: FileStore,
+    /// Signs links to run files (`links`, docs/design/reports.md §4).
+    pub link_key: LinkKey,
 }
 
 pub fn app(state: AppState) -> Router {
@@ -100,6 +105,7 @@ pub fn app(state: AppState) -> Router {
         .merge(datasets::routes())
         .merge(compute::routes())
         .merge(runs::routes())
+        .merge(run_files::routes())
         .merge(openapi::routes())
         .with_state(state)
 }
