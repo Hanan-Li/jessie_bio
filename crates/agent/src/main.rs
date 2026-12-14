@@ -35,6 +35,7 @@ mod run;
 mod serve;
 mod stage;
 mod trace;
+mod uploads;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

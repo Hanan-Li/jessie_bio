@@ -3,6 +3,7 @@
 //! ```text
 //! POST /api/agent/lease                  → a lease, or 204 (nothing to do)
 //! POST /api/agent/jobs/{id}/heartbeat    → continue | cancel, or 409 (lease lost)
+//! PUT  /api/agent/jobs/{id}/files/{d}   → 204 (a report or log, by digest)
 //! POST /api/agent/jobs/{id}/result       → 200, or 409 (stale attempt)
 //! GET  /api/agent/blobs/{digest}         → the blob's bytes
 //! ```
@@ -21,6 +22,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use protocol::blob::BlobRef;
+use protocol::digest::Digest;
 use protocol::lease::{
     HeartbeatAction, HeartbeatReply, HeartbeatRequest, LeaseRequest, LeaseResponse, ResultReport,
 };
@@ -60,6 +62,19 @@ pub enum ResultOutcome {
     Accepted,
     /// 409: a newer attempt holds the job, so this result doesn't count.
     Stale,
+}
+
+/// How long one upload may take: reports are up to 64 MiB, far more than
+/// a heartbeat, so the usual 15 s would fail them on a slow link.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UploadOutcome {
+    Stored,
+    /// The control plane said no (4xx): too large, a digest mismatch, the
+    /// lease is gone, or a control plane too old to know the endpoint
+    /// (404). Sending the same bytes again won't change its mind.
+    Refused(String),
 }
 
 /// The API's error shape: `{ "error": { "code", "message", … } }`.
@@ -141,6 +156,40 @@ impl Client {
             StatusCode::OK => Ok(ResultOutcome::Accepted),
             StatusCode::CONFLICT => Ok(ResultOutcome::Stale),
             _ => Err(error_from(response).await),
+        }
+    }
+
+    /// Upload a report or log before the result names it
+    /// (docs/design/reports.md §2). `Err` is for what might work next
+    /// time: the network, or a server error.
+    pub async fn upload(
+        &self,
+        job_id: &str,
+        attempt: u32,
+        digest: &Digest,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<UploadOutcome> {
+        let url = format!(
+            "{}/api/agent/jobs/{job_id}/files/{digest}?attempt={attempt}",
+            self.base
+        );
+        let request = self
+            .http
+            .put(url)
+            .bearer_auth(&self.token)
+            .timeout(UPLOAD_TIMEOUT)
+            .header("content-type", "application/octet-stream")
+            .body(bytes);
+        let response = self.send(request).await?;
+        let status = response.status();
+        if status == StatusCode::NO_CONTENT {
+            Ok(UploadOutcome::Stored)
+        } else if status.is_client_error() {
+            Ok(UploadOutcome::Refused(
+                error_from(response).await.to_string(),
+            ))
+        } else {
+            Err(error_from(response).await)
         }
     }
 

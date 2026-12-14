@@ -9,6 +9,7 @@
 //!   start heartbeats (a separate task, every heartbeat_every_secs)
 //!   prepare: fetch the project by digest, write jobs/<id>/<attempt>/
 //!   stage → run Nextflow → collect      (the same code as `agent run`)
+//!   upload reports, and logs if it failed (docs/design/reports.md)
 //!   post the result (retried until accepted or stale)
 //!   stop heartbeats
 //! ```
@@ -38,6 +39,7 @@ use crate::client::{Client, HeartbeatOutcome, ResultOutcome};
 use crate::job_dir::{self, PrepareError};
 use crate::run::{self, StopReason};
 use crate::stage;
+use crate::uploads;
 
 /// Polling backs off from this…
 const POLL_MIN: Duration = Duration::from_secs(1);
@@ -275,7 +277,7 @@ async fn run_job(
         config.grace,
     )
     .await?;
-    let result = crate::finish(outcome, &staged, settings.hash_algorithm).await?;
+    let mut result = crate::finish(outcome, &staged, settings.hash_algorithm).await?;
     if matches!(
         outcome,
         run::Outcome::Stopped {
@@ -285,6 +287,17 @@ async fn run_job(
     ) {
         return Ok(None);
     }
+    // Reports and failure logs go up before the result, which names them
+    // (docs/design/reports.md §2). Nothing here fails the job.
+    uploads::upload(
+        client,
+        &lease.lease.job_id,
+        lease.lease.attempt,
+        settings.hash_algorithm,
+        &staged.run_dir,
+        &mut result,
+    )
+    .await;
     Ok(Some(result))
 }
 
@@ -561,6 +574,19 @@ printf 'nextflow %s' "$NXF_VER" > "$out/fastqc_1__html/gut/gut.html"
             digest_bytes(HashAlgorithm::Sha256, b"nextflow 26.10.5")
         );
         assert!(world.job_dir().join("run/result.json").exists());
+        // The HTML report was uploaded before the result.
+        let fake = world.fake.lock().unwrap();
+        let digest = html.files[0].digest.to_string();
+        assert_eq!(fake.uploads[&digest], b"nextflow 26.10.5");
+        let upload = fake
+            .seen
+            .iter()
+            .position(|(path, _)| path.starts_with("upload"));
+        let result = fake
+            .seen
+            .iter()
+            .position(|(path, _)| path.starts_with("result"));
+        assert!(upload.unwrap() < result.unwrap());
     }
 
     #[tokio::test]
