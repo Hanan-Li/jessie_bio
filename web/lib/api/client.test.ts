@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { signIn } from "@/lib/session";
 
-import { ApiError, api, isWorthRetrying } from "./client";
+import { ApiError, api, apiDownload, isWorthRetrying } from "./client";
 
 function reply(status: number, body: unknown) {
   const text = typeof body === "string" ? body : JSON.stringify(body);
@@ -69,6 +69,33 @@ describe("api", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     const error = await failure(api("/api/pipelines"));
     expect(error).toMatchObject({ status: 0, code: "network_error" });
+  });
+});
+
+describe("apiDownload", () => {
+  it("returns the bytes and the server's file name", async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      new Response("PK", {
+        status: 200,
+        headers: { "Content-Disposition": 'attachment; filename="QC-v2.zip"' },
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    signIn("secret");
+
+    const { blob, fileName } = await apiDownload("/api/pipeline-versions/x/export");
+    expect(fileName).toBe("QC-v2.zip");
+    expect(await blob.text()).toBe("PK");
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer secret");
+  });
+
+  it("turns the error envelope into an ApiError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      reply(404, { error: { code: "not_found", message: "No such pipeline version" } }),
+    );
+    const error = await failure(apiDownload("/api/pipeline-versions/x/export"));
+    expect(error).toMatchObject({ status: 404, code: "not_found" });
   });
 });
 

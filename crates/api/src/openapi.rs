@@ -24,7 +24,7 @@ use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use crate::error::ErrorBody;
-use crate::{AppState, compute, datasets, node_specs, pipelines, run_files, runs};
+use crate::{AppState, compute, datasets, export, node_specs, pipelines, run_files, runs};
 
 pub fn routes() -> axum::Router<AppState> {
     axum::Router::new().route("/api/openapi.json", get(|| async { Json(description()) }))
@@ -116,6 +116,7 @@ pub fn description() -> utoipa::openapi::OpenApi {
     for part in [
         node_specs::Docs::openapi(),
         pipelines::Docs::openapi(),
+        export::Docs::openapi(),
         datasets::Docs::openapi(),
         compute::Docs::openapi(),
         runs::Docs::openapi(),
@@ -175,6 +176,7 @@ mod tests {
                 "/api/datasets/{id}",
                 "/api/node-specs",
                 "/api/pipeline-versions/{id}",
+                "/api/pipeline-versions/{id}/export",
                 "/api/pipelines",
                 "/api/pipelines/{id}",
                 "/api/run-files/{id}/content",
