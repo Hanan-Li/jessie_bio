@@ -105,6 +105,10 @@ export type RunList = Schemas["RunList"];
 export type TaskView = Schemas["TaskView"];
 export type OutputView = Schemas["OutputView"];
 export type JobView = Schemas["JobView"];
+/** A report or log a job's agent uploaded (docs/design/reports.md). */
+export type RunFileView = Schemas["RunFileView"];
+/** `POST /api/run-files/{id}/link`: a short-lived link that needs no token. */
+export type RunFileLink = Schemas["Link"];
 /** `GET /api/runs/{id}`. */
 export type RunView = Schemas["RunView"];
 

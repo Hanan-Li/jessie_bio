@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { RunGraph } from "@/components/runs/run-graph";
+import { Logs, Reports } from "@/components/runs/run-files";
 import { StatePill } from "@/components/runs/state-pill";
 import {
   AlertDialog,
@@ -35,7 +36,10 @@ import { dateTime, timeAgo } from "@/lib/format";
 import { formatBytes } from "@/lib/launch/launch";
 import { elapsed, fileName, runPillOfView, runTitle, stepPill, taskPill } from "@/lib/runs/states";
 
-/** One run (docs/UX.md §4.3): the graph, each step's state, tasks and outputs. */
+/**
+ * One run (docs/UX.md §4.3): the graph, each step's state, tasks, outputs,
+ * reports and logs (docs/design/reports.md §5).
+ */
 export function RunPage() {
   const { id } = useParams<{ id: string }>();
   const run = useRun(id);
@@ -116,7 +120,15 @@ function RunDetails({ run }: { run: RunView }) {
 
       {version.data && (
         <section aria-label="Pipeline graph" className="h-72 rounded-lg border">
-          <RunGraph version={version.data} jobs={run.jobs} />
+          <RunGraph
+            version={version.data}
+            jobs={run.jobs}
+            onSelectJob={(index) =>
+              document
+                .getElementById(jobCardId(index))
+                ?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
+          />
         </section>
       )}
 
@@ -136,7 +148,8 @@ function RunDetails({ run }: { run: RunView }) {
  */
 function JobCard({ job, multiple }: { job: JobView; multiple: boolean }) {
   return (
-    <div className="space-y-3 rounded-lg border p-4">
+    // `scroll-mt`: room above the card when the graph scrolls to it.
+    <div id={jobCardId(job.index)} className="scroll-mt-4 space-y-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-center gap-3">
         <h3 className="font-medium">{job.nodes.join(", ") || `Job ${job.index + 1}`}</h3>
         <StatePill pill={stepPill(job)} />
@@ -161,6 +174,8 @@ function JobCard({ job, multiple }: { job: JobView; multiple: boolean }) {
           {warning}
         </p>
       ))}
+      <Logs job={job} />
+      <Reports job={job} />
       {job.tasks.length > 0 && (
         <Table>
           <TableHeader>
@@ -225,6 +240,11 @@ function JobCard({ job, multiple }: { job: JobView; multiple: boolean }) {
       )}
     </div>
   );
+}
+
+/** The element id of a job's card, which the graph scrolls to. */
+function jobCardId(index: number): string {
+  return `job-${index}`;
 }
 
 /** Cancel asks first: it can't be undone, and running steps are stopped. */

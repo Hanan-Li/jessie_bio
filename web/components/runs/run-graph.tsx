@@ -11,16 +11,24 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { FileText } from "lucide-react";
 import { useMemo } from "react";
 
 import type { JobView, PipelineVersionView } from "@/lib/api/types";
 import { placeMissing } from "@/lib/builder/layout";
+import { reportCounts } from "@/lib/runs/files";
 import { type Pill, jobOfStep, stepPill } from "@/lib/runs/states";
 import { cn } from "@/lib/utils";
 
 import { StatePill } from "./state-pill";
 
-type RunStepData = { spec: string; version: string; pill: Pill | undefined };
+type RunStepData = {
+  spec: string;
+  version: string;
+  pill: Pill | undefined;
+  /** Reports this step made (docs/design/reports.md §5). */
+  reports: number;
+};
 type RunStepNode = Node<RunStepData, "runStep">;
 
 const nodeTypes = { runStep: RunStepCard };
@@ -30,17 +38,32 @@ const nodeTypes = { runStep: RunStepCard };
  * (docs/UX.md §4.3). Positions come from the saved layout, so it looks
  * like the builder did.
  */
-export function RunGraph({ version, jobs }: { version: PipelineVersionView; jobs: JobView[] }) {
+export function RunGraph({
+  version,
+  jobs,
+  onSelectJob,
+}: {
+  version: PipelineVersionView;
+  jobs: JobView[];
+  /** A step was clicked: show its job (its state, reports and logs). */
+  onSelectJob?: (index: number) => void;
+}) {
+  const byStep = useMemo(() => jobOfStep(jobs), [jobs]);
   const { nodes, edges } = useMemo(() => {
     const layout = placeMissing(version.canvas, version.layout ?? {});
-    const byStep = jobOfStep(jobs);
+    const reports = reportCounts(jobs);
     const nodes: RunStepNode[] = version.canvas.nodes.map((node) => {
       const job = byStep.get(node.id);
       return {
         id: node.id,
         type: "runStep",
         position: layout[node.id] ?? { x: 0, y: 0 },
-        data: { spec: node.spec, version: node.version, pill: job && stepPill(job) },
+        data: {
+          spec: node.spec,
+          version: node.version,
+          pill: job && stepPill(job),
+          reports: reports.get(node.id) ?? 0,
+        },
       };
     });
     const edges: Edge[] = version.canvas.edges.map((edge) => ({
@@ -51,7 +74,7 @@ export function RunGraph({ version, jobs }: { version: PipelineVersionView; jobs
       animated: byStep.get(edge.to.node)?.state === "leased",
     }));
     return { nodes, edges };
-  }, [version, jobs]);
+  }, [version, jobs, byStep]);
 
   return (
     <ReactFlow
@@ -61,6 +84,10 @@ export function RunGraph({ version, jobs }: { version: PipelineVersionView; jobs
       nodesDraggable={false}
       nodesConnectable={false}
       elementsSelectable={false}
+      onNodeClick={(_, node) => {
+        const job = byStep.get(node.id);
+        if (job && onSelectJob) onSelectJob(job.index);
+      }}
       fitView
       fitViewOptions={{ maxZoom: 1 }}
       // Follows the operating system's dark mode, like the rest of the app.
@@ -77,7 +104,7 @@ function RunStepCard({ id, data }: NodeProps<RunStepNode>) {
   return (
     <div
       className={cn(
-        "w-56 rounded-lg border bg-card p-3 text-card-foreground shadow-sm",
+        "w-56 cursor-pointer rounded-lg border bg-card p-3 text-card-foreground shadow-sm",
         data.pill?.tone === "red" && "border-destructive",
         data.pill?.tone === "blue" && !data.pill.outline && "border-sky-400",
       )}
@@ -88,11 +115,19 @@ function RunStepCard({ id, data }: NodeProps<RunStepNode>) {
       <div className="mb-2 text-xs text-muted-foreground">
         {id} · v{data.version}
       </div>
-      {data.pill ? (
-        <StatePill pill={data.pill} />
-      ) : (
-        <span className="text-xs text-muted-foreground">Not in this run</span>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {data.pill ? (
+          <StatePill pill={data.pill} />
+        ) : (
+          <span className="text-xs text-muted-foreground">Not in this run</span>
+        )}
+        {data.reports > 0 && (
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+            <FileText className="size-3.5" aria-hidden />
+            {data.reports} report{data.reports === 1 ? "" : "s"}
+          </span>
+        )}
+      </div>
       <Handle type="source" position={Position.Right} className="opacity-0" />
     </div>
   );
