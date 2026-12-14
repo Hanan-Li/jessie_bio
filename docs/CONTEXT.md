@@ -85,6 +85,8 @@ Dates are when the work reached `main`.
 - 2026-11-28: review quick fixes: a 64 MiB limit on result bodies (#30) and an advisory lock around node library sync (#31). P0c PR 6, the end-to-end test in CI (`scripts/e2e.sh`); P0c is done.
 - 2026-11-28 to 2026-11-29: the web UI design (#32) and the AI assistant design (#35); `web/` skeleton (#36, #37); builder part 1 (#38) and part 2 (#39); the API for launch (#40) and the launch dialog (#41).
 - 2026-12-03: the API for runs (#43); the runs list and run page (#44); the Datasets and Compute pages (#45); `scripts/dev.sh` (#46); the OpenAPI description (#47) and the generated web types; UX §8 done.
+- 2026-12-09: the P1 review: decisions in DESIGN.md §3.7 and §10 (#50), DESIGN.md split into per-component docs in `docs/design/` (#51), milestones M1–M7 (#52).
+- 2026-12-13 to 2026-12-14: **P1 M1, reports**: the design (`docs/design/reports.md`, #53); the API's file store and the agent's upload endpoint (#54); `agent serve` uploading reports and failure logs, checked by `scripts/e2e.sh` (#55); signed links and the sandboxed content endpoint, with an in-memory storage shim that MultiQC needs inside the sandbox (#56; a separate report origin later, §12); reports and logs on the run page (#57). Checked in a browser with real FastQC and MultiQC reports.
 
 ## Honest market assessment (2026-09-27)
 
