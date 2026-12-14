@@ -89,17 +89,15 @@ Specs are JSON, not YAML: `serde_yaml`, the usual Rust YAML crate, is no longer 
 
 ```json
 "params": [
-  { "name": "kmers", "label": "K-mer length", "help": "Length of the k-mers counted for the Kmer Content check.",
-    "type": "integer", "default": 7, "min": 2, "max": 10, "arg": "--kmers" },
-  { "name": "nogroup", "label": "Don't group bases", "help": "…",
-    "type": "boolean", "default": false, "arg": "--nogroup" },
-  { "name": "title", "label": "Report title", "help": "…",
-    "type": "text", "default": "", "max_length": 80, "arg": "--title" }
+  { "name": "title", "label": "Report title", "help": "Shown at the top of the report.",
+    "type": "text", "default": "", "max_length": 80, "arg": "--title" },
+  { "name": "fullnames", "label": "Keep full sample names", "help": "…",
+    "type": "boolean", "default": false, "arg": "--fullnames" }
 ]
 ```
 
 - Types: `integer` and `number` (optional `min`, `max`), `boolean`, `choice` (`choices`, a non-empty list), `text` (`max_length`, required). `default` is required and must satisfy the parameter's own rules; `label` and `help` are what a scientist reads.
-- `arg` is the tool's flag (`--kmers`, `-k`). Every parameter goes into `ext.args`, which is what nf-core modules read; a parameter for another `ext` setting (`ext.args2`, which some modules use for a second tool) can come later as an optional field.
+- `arg` is the tool's flag (`--title`, `-i`). Flags must be checked against the pinned tool version: FastQC 0.13, for example, no longer has `--kmers`. Every parameter goes into `ext.args`, which is what nf-core modules read; a parameter for another `ext` setting (`ext.args2`, which some modules use for a second tool) can come later as an optional field.
 - The library loader checks all of it when the API starts, like the rest of the spec: names are identifiers and unique, defaults are valid, `min ≤ max`, choices and flags use safe characters.
 
 **On the canvas** a node's `params` holds only the values someone set: a value equal to the default is still stored if set, and a missing one means the default. Spec versions never change, so a default can't move under a saved pipeline. Validation checks each value against the spec and reports every problem typed, like the other errors: `unknown_param` (no such parameter) and `invalid_param` (wrong type, out of bounds, not one of the choices, too long or a forbidden character), each naming the node and parameter so the inspector can mark the field.
@@ -108,15 +106,15 @@ Specs are JSON, not YAML: `serde_yaml`, the usual Rust YAML crate, is no longer 
 
 ```groovy
 process {
-    withName: 'FASTQC_fastqc_1' { ext.args = '--kmers 9' }
+    withName: 'MULTIQC_multiqc_1' { ext.args = '--title \'Gut samples\' --fullnames' }
 }
 ```
 
-- Numbers as `--kmers 9`; `true` as the bare flag, `false` left out; a choice as `--mode value`; text single-quoted (`--title 'Gut samples'`), and empty text left out. Every resolved value is written, defaults included, so the project (and its export) says exactly what ran without knowing the spec. Checked with Nextflow 26.10.5: `withName` on an aliased process sets that alias's `ext.args` and no other's.
+- Numbers as `--min_length 50`; `true` as the bare flag, `false` left out; a choice as `--mode value`; text single-quoted (`--title 'Gut samples'`), and empty text left out. Every resolved value is written, defaults included, so the project (and its export) says exactly what ran without knowing the spec. Checked with Nextflow 26.10.5: `withName` on an aliased process sets that alias's `ext.args` and no other's.
 - **Text is the risky type.** `ext.args` is pasted into the module's shell script, so a value like `x; rm -rf ~` would run. Numbers, booleans and choices can't carry that. Text is limited, by the compiler whatever the spec says, to letters, digits, spaces and `_ . , : + -`, and quoted. No quotes, `$`, backticks, backslashes or newlines can reach the shell or the Groovy string around it.
 - Values change the project's files, so the project's digest (and later the cache key, DESIGN.md §5.2) changes with them.
 
-**Versions.** Adding parameters changes a spec, so it is a new version: FastQC and MultiQC gain parameters as 0.2.0, and pipelines saved with 0.1.0 keep running it.
+**Versions.** Adding parameters changes a spec, so it is a new version: FastQC and MultiQC gain parameters as 0.2.0 (FastQC: `--nogroup`; MultiQC: `--title`, `--comment`, `--fullnames`), and pipelines saved with 0.1.0 keep running it.
 
 **Export as Nextflow** (M2, DESIGN.md §10): `GET /api/pipeline-versions/{id}/export` returns a zip of the compiled projects (one directory per job, each with `main.nf`, `nextflow.config` with the parameters, the vendored modules and `job.json`) and a README saying how to run each with plain Nextflow. It compiles on request, the same way launch does, so it needs no run.
 
