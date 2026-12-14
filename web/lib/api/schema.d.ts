@@ -130,6 +130,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/run-files/{id}/content": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["content"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/run-files/{id}/link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["create_link"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/runs": {
     parameters: {
       query?: never;
@@ -361,6 +393,12 @@ export interface components {
       cancel_requested: boolean;
       created_at: string;
       failure_reason: string | null;
+      /**
+       * @description Reports and logs uploaded by the job's agent
+       *     (docs/design/reports.md): open them through
+       *     `POST /api/run-files/{id}/link`.
+       */
+      files: components["schemas"]["RunFileView"][];
       /** @description When it reached a final state. */
       finished_at: string | null;
       /** Format: int32 */
@@ -445,6 +483,15 @@ export interface components {
     Launched: {
       /** Format: uuid */
       run_id: string;
+    };
+    Link: {
+      /** Format: int64 */
+      expires_in_secs: number;
+      /**
+       * @description Relative to the API (`/api/run-files/{id}/content?expires=…&sig=…`):
+       *     works without the token, for an iframe or a new tab.
+       */
+      url: string;
     };
     /**
      * @description Where a dataset's files are, as the UI shows it: the agent, and the
@@ -583,6 +630,30 @@ export interface components {
       dataset_id: string;
       input: string;
       name: string;
+    };
+    /** @enum {string} */
+    RunFileKind: "report" | "log";
+    /** @description A report or log, as the run page lists it under its job. */
+    RunFileView: {
+      /**
+       * Format: int32
+       * @description The job attempt that uploaded it: a retried job's earlier attempts
+       *     keep their logs.
+       */
+      attempt: number;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["RunFileKind"];
+      media_type: string;
+      /** @description e.g. `gut_1_fastqc.html`, `nextflow.log`. */
+      name: string;
+      /** @description The step and output port, for reports. */
+      node: string | null;
+      output: string | null;
+      /** @description For per-sample reports. */
+      sample: string | null;
+      /** Format: int64 */
+      size: number;
     };
     RunInputView: {
       cardinality: components["schemas"]["Cardinality"];
@@ -1240,6 +1311,101 @@ export interface operations {
         };
       };
       /** @description No such pipeline */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  content: {
+    parameters: {
+      query?: {
+        /** @description From a signed link */
+        expires?: number;
+        /** @description From a signed link */
+        sig?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The run file's id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file, served sandboxed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": unknown;
+        };
+      };
+      /** @description Neither the development token nor a valid, unexpired link */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description No such file */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The run file's id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Link"];
+        };
+      };
+      /** @description The request isn't shaped right */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description No development token, or a wrong one */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description No such file */
       404: {
         headers: {
           [name: string]: unknown;

@@ -342,6 +342,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 - The inventory flow and samplesheet builder back end (P1, designed in design/api.md).
 - Upload of outputs to workspace storage (customer storage or S3), which lifts the rule that dependent jobs run where their inputs are.
 - Building the trust layers (§8.4): agent-side data roots, signed node releases, agent-rendered wiring, sandboxing. Needed before the first real on-prem install.
+- Serving reports from a separate origin (e.g. `reports.<domain>`, or a second port in development), so tool HTML gets real storage of its own instead of the in-memory shim the API injects today (design/reports.md §4). Decided 2026-12-14: keep the shim for M1 and do this with hosting.
 - Hosting the control plane. A suggestion from the review: one container image of `api` with `nodes/` copied in, on a small VM or a platform such as Fly.io, managed Postgres (§9), and a reverse proxy such as Caddy in front for TLS (the API listens on plain HTTP on 127.0.0.1, which is right behind a proxy). Migrations at startup are fine at this size.
 - Packaging and installing the agent (design/agent.md §5, *Installing an agent*): config file, systemd unit, release builds, registration tokens, the container engine as a setting.
 - (Decided 2026-11-13: protocol versioning, now in design/protocol.md §6.)

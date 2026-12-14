@@ -27,6 +27,7 @@ use std::time::Duration;
 use anyhow::Context;
 use api::agents::{self, NewComputeEnv};
 use api::files::FileStore;
+use api::links::LinkKey;
 use api::users::dev_token_digest;
 use api::{AppState, MIGRATOR, app, node_library, run_reaper};
 use clap::{Parser, Subcommand};
@@ -59,6 +60,11 @@ struct Args {
     /// §3). Created if missing.
     #[arg(long, env = "JESSIE_FILES_DIR", default_value = "data/files")]
     files_dir: PathBuf,
+    /// The secret that signs links to reports (docs/design/reports.md §4),
+    /// so links survive a restart and work across replicas. Without it a
+    /// random key is made at startup.
+    #[arg(long, env = "JESSIE_URL_SIGNING_KEY", hide_env_values = true)]
+    url_signing_key: Option<String>,
     /// Without a command, run the server.
     #[command(subcommand)]
     command: Option<Command>,
@@ -162,12 +168,20 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("listening on {}", args.listen))?;
     println!("listening on http://{}", listener.local_addr()?);
     let files = FileStore::local(&args.files_dir)?;
+    let link_key = match args.url_signing_key.as_deref().map(str::trim) {
+        None | Some("") => LinkKey::random(),
+        Some(secret) if secret.len() < 32 => {
+            anyhow::bail!("JESSIE_URL_SIGNING_KEY is too short: use at least 32 random characters")
+        }
+        Some(secret) => LinkKey::from_secret(secret),
+    };
     println!("storing reports and logs in {}", args.files_dir.display());
     let state = AppState {
         pool,
         registry: Arc::new(registry),
         dev_token,
         files,
+        link_key,
     };
     axum::serve(listener, app(state))
         .with_graceful_shutdown(shutdown_signal())

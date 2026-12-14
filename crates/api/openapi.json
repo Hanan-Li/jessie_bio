@@ -431,6 +431,135 @@
         }
       }
     },
+    "/api/run-files/{id}/content": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The run file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "expires",
+            "in": "query",
+            "description": "From a signed link",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "sig",
+            "in": "query",
+            "description": "From a signed link",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, served sandboxed",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "401": {
+            "description": "Neither the development token nor a valid, unexpired link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/run-files/{id}/link": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "create_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The run file's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs": {
       "get": {
         "tags": [
@@ -1160,6 +1289,7 @@
           "cancel_requested",
           "created_at",
           "failure_reason",
+          "files",
           "finished_at",
           "index",
           "nodes",
@@ -1194,6 +1324,13 @@
               "string",
               "null"
             ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunFileView"
+            },
+            "description": "Reports and logs uploaded by the job's agent\n(docs/design/reports.md): open them through\n`POST /api/run-files/{id}/link`."
           },
           "finished_at": {
             "type": [
@@ -1464,6 +1601,24 @@
           "run_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "Link": {
+        "type": "object",
+        "required": [
+          "expires_in_secs",
+          "url"
+        ],
+        "properties": {
+          "expires_in_secs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string",
+            "description": "Relative to the API (`/api/run-files/{id}/content?expires=…&sig=…`):\nworks without the token, for an iframe or a new tab."
           }
         }
       },
@@ -1819,6 +1974,73 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "RunFileKind": {
+        "type": "string",
+        "enum": [
+          "report",
+          "log"
+        ]
+      },
+      "RunFileView": {
+        "type": "object",
+        "description": "A report or log, as the run page lists it under its job.",
+        "required": [
+          "attempt",
+          "id",
+          "kind",
+          "media_type",
+          "name",
+          "node",
+          "output",
+          "sample",
+          "size"
+        ],
+        "properties": {
+          "attempt": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The job attempt that uploaded it: a retried job's earlier attempts\nkeep their logs."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RunFileKind"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "e.g. `gut_1_fastqc.html`, `nextflow.log`."
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The step and output port, for reports."
+          },
+          "output": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sample": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For per-sample reports."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
