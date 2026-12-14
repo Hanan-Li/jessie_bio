@@ -29,6 +29,8 @@ export type Port = Schemas["SpecPort"];
 export type SpecPortRef = Schemas["SpecPortRef"];
 /** An output port, with every input in the library it can feed. */
 export type OutputPort = Schemas["SpecOutputPort"];
+/** One of a spec's settings: a union on `type` (integer, number, boolean, choice, text). */
+export type SpecParam = Schemas["SpecParam"];
 
 /** `GET /api/node-specs`: a palette entry. */
 export type NodeSpec = Schemas["SpecView"];

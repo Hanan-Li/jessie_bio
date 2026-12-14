@@ -811,6 +811,63 @@ export interface components {
     SpecOutputPort: components["schemas"]["SpecPort"] & {
       connects_to: components["schemas"]["SpecPortRef"][];
     };
+    /**
+     * @description One setting, with what the inspector needs to draw its field and check
+     *     it while typing. The server checks again on validate and launch.
+     */
+    SpecParam: components["schemas"]["SpecParamKind"] & {
+      /** @description The tool's flag, e.g. `--title`, for people who know the tool. */
+      arg: string;
+      help: string;
+      label: string;
+      name: string;
+    };
+    /**
+     * @description The setting's type, its default and its rules: `{"type": "integer",
+     *     "default": 7, "min": 2, "max": 10}`.
+     */
+    SpecParamKind:
+      | {
+          /** Format: int64 */
+          default: number;
+          /** Format: int64 */
+          max?: number | null;
+          /** Format: int64 */
+          min?: number | null;
+          /** @enum {string} */
+          type: "integer";
+        }
+      | {
+          /** Format: double */
+          default: number;
+          /** Format: double */
+          max?: number | null;
+          /** Format: double */
+          min?: number | null;
+          /** @enum {string} */
+          type: "number";
+        }
+      | {
+          default: boolean;
+          /** @enum {string} */
+          type: "boolean";
+        }
+      | {
+          choices: string[];
+          default: string;
+          /** @enum {string} */
+          type: "choice";
+        }
+      | {
+          default: string;
+          /**
+           * @description In characters. Text may hold letters, digits, spaces and
+           *     `_ . , : + -` only.
+           */
+          max_length: number;
+          /** @enum {string} */
+          type: "text";
+        };
     SpecPort: {
       cardinality: components["schemas"]["Cardinality"];
       name: string;
@@ -831,6 +888,11 @@ export interface components {
       id: string;
       inputs: components["schemas"]["SpecPort"][];
       outputs: components["schemas"]["SpecOutputPort"][];
+      /**
+       * @description The step's settings, in the order the inspector shows them
+       *     (docs/design/compiler.md §4).
+       */
+      params: components["schemas"]["SpecParam"][];
       version: string;
     };
     StepCounts: {

@@ -32,4 +32,21 @@ describe("drafts", () => {
     expect(sameContent(a, b)).toBe(true);
     expect(sameContent(a, { ...b, name: "Other" })).toBe(false);
   });
+
+  it("count a changed setting as a change", () => {
+    const layout = {};
+    const withParams = (params?: Record<string, unknown>) => ({
+      name: "QC",
+      layout,
+      canvas: {
+        ...qcCanvas,
+        nodes: [qcCanvas.nodes[0], { ...qcCanvas.nodes[1], params }],
+      },
+    });
+    expect(sameContent(withParams({ title: "A" }), withParams({ title: "B" }))).toBe(false);
+    expect(sameContent(withParams({ title: "A" }), withParams(undefined))).toBe(false);
+    // No settings and an empty `params` (as the server writes it) are the same.
+    expect(sameContent(withParams({}), withParams(undefined))).toBe(true);
+    expect(sameContent(withParams({ a: 1, b: true }), withParams({ b: true, a: 1 }))).toBe(true);
+  });
 });

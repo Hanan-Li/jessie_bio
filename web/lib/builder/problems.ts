@@ -14,6 +14,8 @@ export type Problem = {
   message: string;
   /** The steps to mark. */
   nodes: string[];
+  /** The setting to mark, when it is about one. */
+  param?: string;
   /** The edge to mark, when it is about one. */
   edge?: { from: PortRef; to: PortRef };
 };
@@ -81,6 +83,7 @@ export function toProblems(details: unknown): Problem[] {
           code,
           message: `${node} has a setting called ${raw.param}, which this step doesn't have.`,
           nodes: [node],
+          param: String(raw.param),
         };
       case "invalid_param":
         // `reason` reads on from the setting's name: "must be at most 10".
@@ -88,6 +91,7 @@ export function toProblems(details: unknown): Problem[] {
           code,
           message: `${node}'s ${raw.param} setting ${raw.reason}.`,
           nodes: [node],
+          param: String(raw.param),
         };
       default:
         // Includes the ids the UI generates itself (duplicate_node_id,

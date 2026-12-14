@@ -35,6 +35,38 @@ describe("applyOperation", () => {
     expect(together.edges).toEqual(qcCanvas.edges);
   });
 
+  it("sets and clears a step's settings", () => {
+    const set = applyOperation(qcCanvas, {
+      op: "set_param",
+      node: "multiqc_1",
+      name: "title",
+      value: "Gut",
+    }).canvas;
+    expect(set.nodes[1].params).toEqual({ title: "Gut" });
+    expect(qcCanvas.nodes[1].params).toBeUndefined();
+    // The other step is the same object: nothing about it changed.
+    expect(set.nodes[0]).toBe(qcCanvas.nodes[0]);
+
+    // Setting the same value again changes nothing, so undo records nothing.
+    const again = applyOperation(set, {
+      op: "set_param",
+      node: "multiqc_1",
+      name: "title",
+      value: "Gut",
+    });
+    expect(again.canvas).toBe(set);
+
+    // Clearing the last setting leaves the step as it was when added.
+    const cleared = applyOperation(set, {
+      op: "set_param",
+      node: "multiqc_1",
+      name: "title",
+      value: null,
+    }).canvas;
+    expect(cleared.nodes[1]).toEqual(qcCanvas.nodes[1]);
+    expect("params" in cleared.nodes[1]).toBe(false);
+  });
+
   it("refuses what doesn't fit the canvas", () => {
     const attempts = [
       { op: "remove_step", node: "ghost" },
@@ -42,6 +74,7 @@ describe("applyOperation", () => {
       { op: "connect", from: zip, to: files }, // already fed
       { op: "connect", from: zip, to: { node: "fastqc_1", port: "reads" } }, // itself
       { op: "disconnect", from: files, to: zip },
+      { op: "set_param", node: "ghost", name: "title", value: "x" },
     ] as const;
     for (const attempt of attempts) {
       expect(() => applyOperation(qcCanvas, attempt), JSON.stringify(attempt)).toThrow(

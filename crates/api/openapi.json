@@ -2525,6 +2525,176 @@
           }
         ]
       },
+      "SpecParam": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SpecParamKind"
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "label",
+              "help",
+              "arg"
+            ],
+            "properties": {
+              "arg": {
+                "type": "string",
+                "description": "The tool's flag, e.g. `--title`, for people who know the tool."
+              },
+              "help": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "One setting, with what the inspector needs to draw its field and check\nit while typing. The server checks again on validate and launch."
+      },
+      "SpecParamKind": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "type"
+            ],
+            "properties": {
+              "default": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "max": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "min": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "integer"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "type"
+            ],
+            "properties": {
+              "default": {
+                "type": "number",
+                "format": "double"
+              },
+              "max": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "min": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "number"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "type"
+            ],
+            "properties": {
+              "default": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "boolean"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "choices",
+              "type"
+            ],
+            "properties": {
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "default": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "choice"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "default",
+              "max_length",
+              "type"
+            ],
+            "properties": {
+              "default": {
+                "type": "string"
+              },
+              "max_length": {
+                "type": "integer",
+                "description": "In characters. Text may hold letters, digits, spaces and\n`_ . , : + -` only.",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The setting's type, its default and its rules: `{\"type\": \"integer\",\n\"default\": 7, \"min\": 2, \"max\": 10}`."
+      },
       "SpecPort": {
         "type": "object",
         "required": [
@@ -2572,6 +2742,7 @@
           "id",
           "inputs",
           "outputs",
+          "params",
           "version"
         ],
         "properties": {
@@ -2592,6 +2763,13 @@
             "items": {
               "$ref": "#/components/schemas/SpecOutputPort"
             }
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecParam"
+            },
+            "description": "The step's settings, in the order the inspector shows them\n(docs/design/compiler.md §4)."
           },
           "version": {
             "type": "string"
