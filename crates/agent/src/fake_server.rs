@@ -9,10 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Query};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use serde_json::{Value, json};
 
 pub const TOKEN: &str = "jat_test-token";
@@ -36,8 +38,12 @@ pub struct Fake {
     /// Results for any attempt but this one are answered 409.
     pub current_attempt: u64,
     pub blobs: BTreeMap<String, Vec<u8>>,
+    /// Files uploaded, by digest.
+    pub uploads: BTreeMap<String, Vec<u8>>,
+    /// Answer uploads 404, like a control plane from before P1.
+    pub refuse_uploads: bool,
     /// Every request body received: ("lease" | "heartbeat <id>" |
-    /// "result <id>", body).
+    /// "result <id>" | "upload <id>", body; an upload's body is its query).
     pub seen: Vec<(String, Value)>,
 }
 
@@ -77,6 +83,12 @@ pub async fn start(fake: Fake) -> (Shared, String) {
         .route("/api/agent/lease", post(lease))
         .route("/api/agent/jobs/{id}/heartbeat", post(heartbeat))
         .route("/api/agent/jobs/{id}/result", post(result))
+        // axum refuses bodies over 2 MB unless told otherwise; the real
+        // API raises the limit for uploads too.
+        .route(
+            "/api/agent/jobs/{id}/files/{digest}",
+            put(upload).layer(DefaultBodyLimit::disable()),
+        )
         .route("/api/agent/blobs/{digest}", get(blob))
         .with_state(shared.clone());
     // Port 0: the operating system picks a free port.
@@ -166,6 +178,25 @@ async fn result(
         return error(StatusCode::CONFLICT, "lease_lost", "stale");
     }
     axum::Json(json!({ "job_state": "succeeded" })).into_response()
+}
+
+async fn upload(
+    State(fake): State<Shared>,
+    headers: HeaderMap,
+    Path((id, digest)): Path<(String, String)>,
+    Query(query): Query<BTreeMap<String, String>>,
+    body: Bytes,
+) -> Response {
+    if !authorized(&headers) {
+        return unauthorized();
+    }
+    let mut fake = fake.lock().unwrap();
+    fake.seen.push((format!("upload {id}"), json!(query)));
+    if fake.refuse_uploads {
+        return error(StatusCode::NOT_FOUND, "not_found", "no such endpoint");
+    }
+    fake.uploads.insert(digest, body.to_vec());
+    StatusCode::NO_CONTENT.into_response()
 }
 
 async fn blob(

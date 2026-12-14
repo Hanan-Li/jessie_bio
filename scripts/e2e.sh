@@ -67,7 +67,9 @@ agent="$repo/target/debug/agent"
 echo "== start the API on $api_url"
 JESSIE_DEV_TOKEN=$(head -c 16 /dev/urandom | sha256sum | cut -c1-32)
 export JESSIE_DEV_TOKEN
-# The API reads `nodes/` relative to where it starts.
+# The API reads `nodes/` relative to where it starts. Uploaded reports go
+# to the test's own directory, checked at the end.
+export JESSIE_FILES_DIR="$work/files"
 (cd "$repo" && exec "$api" --listen "$listen") > "$work/api.log" 2>&1 &
 api_pid=$!
 for _ in $(seq 1 60); do
@@ -169,5 +171,19 @@ while IFS=$'\t' read -r uri digest size; do
     [ "$actual" = "$digest" ] || fail "$uri: the API recorded $digest, the file is $actual"
     [ "$(stat -c %s "$path")" = "$size" ] || fail "$uri: the API recorded $size bytes"
 done < <(jq -r '.jobs[].outputs[] | [.uri, .digest, .size] | @tsv' <<< "$status")
+
+echo "== check the reports were uploaded (docs/design/reports.md)"
+# Every HTML report (FastQC per sample, MultiQC) is in the API's file
+# store, by digest, with the same bytes as on the agent's disk.
+reports=0
+while IFS=$'\t' read -r uri digest; do
+    hex="${digest#sha256:}"
+    stored="$JESSIE_FILES_DIR/sha256/${hex:0:2}/${hex:2}"
+    [ -f "$stored" ] || fail "report $uri ($digest) was not uploaded"
+    cmp -s "$stored" "${uri#file://}" || fail "the uploaded $uri differs from the file on disk"
+    reports=$((reports + 1))
+done < <(jq -r '.jobs[].outputs[] | select(.name | endswith("__html") or endswith("__report"))
+                | [.uri, .digest] | @tsv' <<< "$status")
+[ "$reports" -eq 3 ] || fail "expected 3 reports, found $reports"
 
 echo "e2e OK"
