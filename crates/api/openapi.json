@@ -2735,24 +2735,48 @@
             "type": "object",
             "required": [
               "node",
-              "names",
+              "param",
               "code"
             ],
             "properties": {
               "code": {
                 "type": "string",
                 "enum": [
-                  "unsupported_params"
+                  "unknown_param"
                 ]
-              },
-              "names": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
               },
               "node": {
                 "type": "string"
+              },
+              "param": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "node",
+              "param",
+              "reason",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid_param"
+                ]
+              },
+              "node": {
+                "type": "string"
+              },
+              "param": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "description": "What's wrong, for a person: \"must be at most 10\"."
               }
             }
           },

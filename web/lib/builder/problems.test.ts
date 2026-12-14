@@ -33,6 +33,16 @@ describe("toProblems", () => {
     expect(problems[0].message).toContain("no longer in the library");
   });
 
+  it("says which setting is wrong and why", () => {
+    const problems = toProblems([
+      { code: "invalid_param", node: "fastqc_1", param: "kmers", reason: "must be at most 10" },
+      { code: "unknown_param", node: "fastqc_1", param: "dpi" },
+    ]);
+    expect(problems.map((p) => p.nodes)).toEqual([["fastqc_1"], ["fastqc_1"]]);
+    expect(problems[0].message).toBe("fastqc_1's kmers setting must be at most 10.");
+    expect(problems[1].message).toContain("called dpi");
+  });
+
   it("falls back to the server's message for codes it doesn't know", () => {
     const [problem] = toProblems([{ code: "brand_new", message: "something new" }]);
     expect(problem).toEqual({ code: "brand_new", message: "something new", nodes: [] });

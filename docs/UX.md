@@ -132,7 +132,8 @@ Colour is never the only signal: each pill has its label, and Failed and Skipped
 | `unknown_spec` | the node | "This step (fastqc 9.9.9) is no longer in the library. Choose another version." |
 | `unknown_node`, `unknown_input_port`, `unknown_output_port` | the edge | "This connection points to a step or port that doesn't exist." (should only follow an old draft) |
 | `duplicate_node_id`, `invalid_node_id` | the node | Fixed by the UI, which generates ids (`fastqc_1`); shown only for a hand-edited canvas |
-| `unsupported_params` | the node | "Settings aren't supported yet." |
+| `unknown_param` | the node | "fastqc_1 has a setting called dpi, which this step doesn't have." |
+| `invalid_param` | the node | "fastqc_1's kmers setting must be at most 10." |
 
 ## 6. What the API needs
 
