@@ -590,6 +590,9 @@ pub async fn complete(
         Some(agent.id),
     )
     .await?;
+    // Reports and logs uploaded before this result (docs/design/reports.md
+    // §2), linked in the same transaction as the result itself.
+    crate::run_files::link(&mut tx, job_id, attempt, result).await?;
     tx.commit().await?;
     Ok(Completion::Recorded(new_state))
 }

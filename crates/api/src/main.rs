@@ -26,6 +26,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use api::agents::{self, NewComputeEnv};
+use api::files::FileStore;
 use api::users::dev_token_digest;
 use api::{AppState, MIGRATOR, app, node_library, run_reaper};
 use clap::{Parser, Subcommand};
@@ -54,6 +55,10 @@ struct Args {
     /// flag shows up in `ps` for every user on the machine.
     #[arg(long, env = "JESSIE_DEV_TOKEN", hide_env_values = true)]
     dev_token: Option<String>,
+    /// Where uploaded reports and logs are stored (docs/design/reports.md
+    /// §3). Created if missing.
+    #[arg(long, env = "JESSIE_FILES_DIR", default_value = "data/files")]
+    files_dir: PathBuf,
     /// Without a command, run the server.
     #[command(subcommand)]
     command: Option<Command>,
@@ -156,10 +161,13 @@ async fn main() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("listening on {}", args.listen))?;
     println!("listening on http://{}", listener.local_addr()?);
+    let files = FileStore::local(&args.files_dir)?;
+    println!("storing reports and logs in {}", args.files_dir.display());
     let state = AppState {
         pool,
         registry: Arc::new(registry),
         dev_token,
+        files,
     };
     axum::serve(listener, app(state))
         .with_graceful_shutdown(shutdown_signal())

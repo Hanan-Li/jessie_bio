@@ -324,6 +324,8 @@ async fn finish(
         tasks,
         outputs,
         warnings,
+        // Only `agent serve` uploads logs; it fills this in afterwards.
+        logs: vec![],
     };
     let mut json = serde_json::to_string_pretty(&result)?;
     json.push('\n');

@@ -267,6 +267,7 @@ mod tests {
                 tasks: vec![],
                 outputs: vec![],
                 warnings: vec![],
+                logs: vec![],
             },
         }
     }

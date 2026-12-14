@@ -41,6 +41,22 @@ pub enum SemanticType {
     Unknown,
 }
 
+impl SemanticType {
+    /// Whether outputs of this type are reports: uploaded by the agent after
+    /// the job and shown in the browser (docs/design/reports.md §1). The
+    /// agent and the control plane both ask this one function, so they can
+    /// never disagree about what is a report.
+    ///
+    /// `matches!` is shorthand for a `match` that returns true for the
+    /// listed patterns and false for everything else.
+    pub fn is_report(&self) -> bool {
+        matches!(
+            self,
+            SemanticType::HtmlReport | SemanticType::ReportArtifact
+        )
+    }
+}
+
 /// Whether a port carries one item per sample or one item for the whole dataset.
 ///
 /// A `PerSample` output feeding a `PerDataset` input is a gather: the
@@ -74,6 +90,15 @@ mod tests {
     fn an_unknown_format_reads_as_unknown() {
         let ty: SemanticType = serde_json::from_str(r#"{"format": "cram", "level": 3}"#).unwrap();
         assert_eq!(ty, SemanticType::Unknown);
+    }
+
+    #[test]
+    fn only_report_formats_are_reports() {
+        assert!(SemanticType::HtmlReport.is_report());
+        assert!(SemanticType::ReportArtifact.is_report());
+        assert!(!SemanticType::QcReport.is_report());
+        assert!(!SemanticType::Fastq { paired: true }.is_report());
+        assert!(!SemanticType::Unknown.is_report());
     }
 
     #[test]

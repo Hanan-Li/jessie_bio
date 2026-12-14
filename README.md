@@ -154,7 +154,9 @@ curl localhost:8470/healthz
 On start it applies the database migrations, publishes the node library
 (refusing to start if `nodes/` changed a version that was already published),
 and starts the reaper, which every 10 seconds takes back the leases of agents
-that went silent.
+that went silent. Reports and logs that agents upload are stored by digest in
+`JESSIE_FILES_DIR` (default `data/files`, created if missing;
+docs/design/reports.md).
 
 Agents need a compute environment and a token:
 

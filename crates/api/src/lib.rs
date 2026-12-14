@@ -13,6 +13,9 @@
 //! - UX build order step 1 (docs/UX.md §8), the API for the builder: the
 //!   palette (`node_specs`), reading pipelines and their versions back,
 //!   and saving a layout with a version (`pipelines`).
+//! - P1 M1, reports (docs/design/reports.md): the file store (`files`),
+//!   the agent's upload endpoint (`agent_api`), and linking uploads to
+//!   runs (`run_files`).
 
 /// The database formats timestamps, so every one in the API looks the same
 /// (RFC 3339, UTC, milliseconds), without a date-time library here.
@@ -36,11 +39,13 @@ pub mod blobs;
 pub mod compute;
 pub mod datasets;
 pub mod error;
+pub mod files;
 pub mod node_library;
 pub mod node_specs;
 pub mod openapi;
 pub mod pipelines;
 pub mod queue;
+pub mod run_files;
 pub mod runs;
 #[cfg(test)]
 mod testing;
@@ -57,6 +62,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 
 use crate::error::ApiError;
+use crate::files::FileStore;
 
 /// The migrations in `migrations/`, compiled into the binary, so a deployed
 /// API brings its own schema and needs no separate migration tool.
@@ -80,6 +86,9 @@ pub struct AppState {
     /// The development token's digest (`users`); `None` closes the UI
     /// endpoints to everyone.
     pub dev_token: Option<Digest>,
+    /// Uploaded reports and logs (`files`, docs/design/reports.md §3).
+    /// Cheap to clone: a path.
+    pub files: FileStore,
 }
 
 pub fn app(state: AppState) -> Router {
