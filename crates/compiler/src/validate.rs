@@ -10,8 +10,8 @@ use petgraph::stable_graph::{NodeIndex, StableDiGraph};
 use serde::Serialize;
 
 use crate::canvas::Canvas;
-use crate::pipeline_graph::{GraphEdge, GraphNode, PipelineGraph, Wiring};
-use crate::spec::SpecRegistry;
+use crate::pipeline_graph::{GraphEdge, GraphNode, PipelineGraph, Setting, Wiring};
+use crate::spec::{NodeSpec, SpecRegistry};
 use crate::types::{SemanticType, can_connect};
 
 /// One problem with a canvas.
@@ -33,10 +33,16 @@ pub enum ValidationError {
     )]
     InvalidNodeId { node: String },
 
-    #[error(
-        "node `{node}` sets {names:?}, but node specs can't declare parameters yet, so they would be ignored"
-    )]
-    UnsupportedParams { node: String, names: Vec<String> },
+    #[error("node `{node}` has no parameter called `{param}`")]
+    UnknownParam { node: String, param: String },
+
+    #[error("parameter `{param}` of node `{node}` {reason}")]
+    InvalidParam {
+        node: String,
+        param: String,
+        /// What's wrong, for a person: "must be at most 10".
+        reason: String,
+    },
 
     #[error("node `{node}` uses `{spec}` version {version}, which does not exist")]
     UnknownSpec {
@@ -94,15 +100,6 @@ pub fn validate(
                 node: node.id.clone(),
             });
         }
-        // Specs have no parameter schema yet, and codegen doesn't pass
-        // parameters on. Accepting them would silently ignore a setting the
-        // scientist chose, so reject them until both exist.
-        if !node.params.is_empty() {
-            errors.push(ValidationError::UnsupportedParams {
-                node: node.id.clone(),
-                names: node.params.keys().cloned().collect(),
-            });
-        }
         let Some(spec) = registry.get(&node.spec, &node.version) else {
             errors.push(ValidationError::UnknownSpec {
                 node: node.id.clone(),
@@ -111,10 +108,11 @@ pub fn validate(
             });
             continue;
         };
+        let params = resolve_params(&node.id, spec, &node.params, &mut errors);
         let index = graph.add_node(GraphNode {
             id: node.id.clone(),
             spec: spec.clone(),
-            params: node.params.clone(),
+            params,
         });
         indices.insert(node.id.clone(), index);
     }
@@ -194,6 +192,46 @@ pub fn validate(
     }
 }
 
+/// Every parameter the spec declares, with the canvas's value where it set
+/// one and the default otherwise. A value the spec doesn't declare, or one
+/// that breaks its rules, is reported; the default stands in for a broken
+/// value so the rest of validation can carry on.
+fn resolve_params(
+    node: &str,
+    spec: &NodeSpec,
+    values: &BTreeMap<String, serde_json::Value>,
+    errors: &mut Vec<ValidationError>,
+) -> Vec<Setting> {
+    for name in values.keys() {
+        if spec.param(name).is_none() {
+            errors.push(ValidationError::UnknownParam {
+                node: node.to_string(),
+                param: name.clone(),
+            });
+        }
+    }
+    spec.params
+        .iter()
+        .map(|param| {
+            let value = match values.get(&param.name) {
+                None => param.default_value(),
+                Some(value) => param.check(value).unwrap_or_else(|invalid| {
+                    errors.push(ValidationError::InvalidParam {
+                        node: node.to_string(),
+                        param: param.name.clone(),
+                        reason: invalid.0,
+                    });
+                    param.default_value()
+                }),
+            };
+            Setting {
+                name: param.name.clone(),
+                value,
+            }
+        })
+        .collect()
+}
+
 /// Node ids become part of Nextflow process aliases (`FASTQC as FASTQC_qc_1`),
 /// so they must be valid Nextflow identifiers. They also may not contain
 /// `__`, which separates node from port in data names (`qc_1__zip`).
@@ -213,6 +251,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::execution_plan::testing::params_registry;
+    use crate::params::ParamValue;
     use crate::spec::{NodeSpec, test_registry};
 
     fn canvas(value: serde_json::Value) -> Canvas {
@@ -295,23 +335,72 @@ mod tests {
     }
 
     #[test]
-    fn rejects_parameters_until_specs_can_declare_them() {
+    fn resolves_parameters_with_defaults() {
         let canvas = canvas(json!({
             "nodes": [{
-                "id": "multiqc_1",
-                "spec": "multiqc",
-                "version": "0.1.0",
-                "params": { "title": "My report", "dpi": 300 },
+                "id": "c", "spec": "counter", "version": "0.1.0",
+                "params": { "kmers": 9, "nogroup": true },
             }],
             "edges": [],
         }));
-        let errors = validate(&canvas, &test_registry()).unwrap_err();
+        let pipeline = validate(&canvas, &params_registry()).unwrap();
+        let node = &pipeline.graph()[pipeline.index_of("c").unwrap()];
+        let settings: Vec<(&str, &ParamValue)> = node
+            .params
+            .iter()
+            .map(|setting| (setting.name.as_str(), &setting.value))
+            .collect();
+        // Every declared parameter, in spec order, defaults filled in.
+        assert_eq!(
+            settings,
+            vec![
+                ("kmers", &ParamValue::Integer(9)),
+                ("cutoff", &ParamValue::Number(0.05)),
+                ("nogroup", &ParamValue::Boolean(true)),
+                ("mode", &ParamValue::Text("fast".to_string())),
+                ("title", &ParamValue::Text(String::new())),
+            ]
+        );
+        assert_eq!(
+            node.ext_args().as_deref(),
+            Some("--kmers 9 --cutoff 0.05 --nogroup --mode fast")
+        );
+    }
+
+    #[test]
+    fn reports_unknown_and_invalid_parameters() {
+        let canvas = canvas(json!({
+            "nodes": [{
+                "id": "c", "spec": "counter", "version": "0.1.0",
+                "params": {
+                    "kmers": 11,
+                    "mode": "slow",
+                    "title": "x; rm -rf ~",
+                    "dpi": 300,
+                },
+            }],
+            "edges": [],
+        }));
+        let errors = validate(&canvas, &params_registry()).unwrap_err();
+        let invalid = |param: &str, reason: &str| ValidationError::InvalidParam {
+            node: "c".to_string(),
+            param: param.to_string(),
+            reason: reason.to_string(),
+        };
         assert_eq!(
             errors,
-            vec![ValidationError::UnsupportedParams {
-                node: "multiqc_1".to_string(),
-                names: vec!["dpi".to_string(), "title".to_string()],
-            }]
+            vec![
+                ValidationError::UnknownParam {
+                    node: "c".to_string(),
+                    param: "dpi".to_string(),
+                },
+                invalid("kmers", "must be at most 10"),
+                invalid("mode", "must be one of fast, exact"),
+                invalid(
+                    "title",
+                    "can't contain `;`: only letters, digits, spaces and _ . , : + -"
+                ),
+            ]
         );
     }
 

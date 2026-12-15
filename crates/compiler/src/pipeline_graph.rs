@@ -9,10 +9,9 @@
 //! private and the constructor is `pub(crate)`, so code outside this crate
 //! cannot build an unchecked `PipelineGraph`.
 
-use std::collections::BTreeMap;
-
 use petgraph::stable_graph::{NodeIndex, StableDiGraph};
 
+use crate::params::ParamValue;
 use crate::spec::NodeSpec;
 use crate::types::Cardinality;
 
@@ -49,7 +48,32 @@ impl PipelineGraph {
 pub struct GraphNode {
     pub id: String,
     pub spec: NodeSpec,
-    pub params: BTreeMap<String, serde_json::Value>,
+    /// Every parameter the spec declares, in spec order, with the
+    /// canvas's value or the default: what codegen writes into `ext.args`.
+    pub params: Vec<Setting>,
+}
+
+/// One resolved parameter of a node.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Setting {
+    pub name: String,
+    pub value: ParamValue,
+}
+
+impl GraphNode {
+    /// The node's `ext.args`: each setting's words, in spec order, or
+    /// `None` when no setting adds any.
+    pub fn ext_args(&self) -> Option<String> {
+        let words: Vec<String> = self
+            .params
+            .iter()
+            .filter_map(|setting| {
+                let spec = self.spec.param(&setting.name)?;
+                spec.arg_words(&setting.value)
+            })
+            .collect();
+        (!words.is_empty()).then(|| words.join(" "))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

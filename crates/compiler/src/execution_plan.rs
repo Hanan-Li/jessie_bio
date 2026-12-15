@@ -244,6 +244,35 @@ pub(crate) mod testing {
         registry
     }
 
+    /// A batch node with one parameter of each kind, for parameter tests:
+    /// `counter 0.1.0`, process `COUNTER`, a per-sample QC report in and out
+    /// (so two can be chained into one job).
+    pub(crate) fn params_registry() -> SpecRegistry {
+        let spec: NodeSpec = serde_json::from_value(json!({
+            "id": "counter",
+            "version": "0.1.0",
+            "execution": { "class": "batch", "module": { "process": "COUNTER", "file": "main.nf" } },
+            "inputs": [{ "name": "in", "type": { "format": "qc_report" }, "cardinality": "per_sample" }],
+            "outputs": [{ "name": "out", "type": { "format": "qc_report" }, "cardinality": "per_sample" }],
+            "params": [
+                { "name": "kmers", "label": "K-mer length", "help": "Length of the k-mers counted.",
+                  "type": "integer", "default": 7, "min": 2, "max": 10, "arg": "--kmers" },
+                { "name": "cutoff", "label": "Cutoff", "help": "Smallest share reported.",
+                  "type": "number", "default": 0.05, "min": 0, "max": 1, "arg": "--cutoff" },
+                { "name": "nogroup", "label": "Don't group bases", "help": "Report every base.",
+                  "type": "boolean", "default": false, "arg": "--nogroup" },
+                { "name": "mode", "label": "Mode", "help": "How to count.",
+                  "type": "choice", "default": "fast", "choices": ["fast", "exact"], "arg": "--mode" },
+                { "name": "title", "label": "Title", "help": "Report title.",
+                  "type": "text", "default": "", "max_length": 40, "arg": "--title" },
+            ],
+        }))
+        .unwrap();
+        let mut registry = SpecRegistry::new(vec![spec]);
+        registry.add_module_source("counter", "0.1.0", "process COUNTER {\n}\n");
+        registry
+    }
+
     /// Build a plan from node names and edges. Names starting with `a` are
     /// analysis nodes; all others are batch. Edges go `out` → the first
     /// free input of the target.

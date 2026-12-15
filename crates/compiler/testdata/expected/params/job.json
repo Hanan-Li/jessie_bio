@@ -1,0 +1,37 @@
+{
+  "format_version": 1,
+  "inputs": [
+    {
+      "name": "counter_1__in",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      },
+      "source": {
+        "from": "run",
+        "node": "counter_1",
+        "port": "in"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "counter_1__out",
+      "node": "counter_1",
+      "port": "out",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      }
+    },
+    {
+      "name": "counter_2__out",
+      "node": "counter_2",
+      "port": "out",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      }
+    }
+  ]
+}

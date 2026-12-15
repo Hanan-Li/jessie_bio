@@ -14,6 +14,7 @@ pub mod codegen;
 pub mod execution_plan;
 pub mod job_interface;
 pub mod library;
+pub mod params;
 pub mod pipeline_graph;
 pub mod spec;
 pub mod types;

@@ -76,10 +76,17 @@ export function toProblems(details: unknown): Problem[] {
           message: "A connection points to a step or port that doesn't exist. Remove it.",
           nodes: node ? [node] : [],
         };
-      case "unsupported_params":
+      case "unknown_param":
         return {
           code,
-          message: `${node} has settings, which aren't supported yet.`,
+          message: `${node} has a setting called ${raw.param}, which this step doesn't have.`,
+          nodes: [node],
+        };
+      case "invalid_param":
+        // `reason` reads on from the setting's name: "must be at most 10".
+        return {
+          code,
+          message: `${node}'s ${raw.param} setting ${raw.reason}.`,
           nodes: [node],
         };
       default:

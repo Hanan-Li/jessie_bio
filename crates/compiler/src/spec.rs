@@ -1,14 +1,15 @@
 //! Node specifications: the curated definition behind each palette entry (docs/design/compiler.md §3).
 //!
 //! The canvas only says "use fastqc 0.1.0"; the spec says what that node's
-//! ports are and how it executes. Parameter schema and resource hints arrive
-//! once codegen needs them.
+//! ports and parameters are and how it executes. Resource hints arrive once
+//! codegen needs them.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::library::LibraryNode;
+use crate::params::ParamSpec;
 use crate::types::{Cardinality, SemanticType};
 
 /// How a node executes (DESIGN.md §5.1), with what each class needs to run.
@@ -45,7 +46,9 @@ pub struct PortSpec {
     pub cardinality: Cardinality,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `PartialEq` but not `Eq`: a parameter can hold an `f64` (see
+/// [`crate::params::ParamKind`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NodeSpec {
     pub id: String,
@@ -53,6 +56,12 @@ pub struct NodeSpec {
     pub execution: Execution,
     pub inputs: Vec<PortSpec>,
     pub outputs: Vec<PortSpec>,
+    /// In the order the inspector shows them and `ext.args` lists them.
+    /// Left out of the JSON when empty, so specs published before
+    /// parameters existed serialize, and so hash, exactly as they did
+    /// (the API refuses a published version whose digest changes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<ParamSpec>,
 }
 
 impl NodeSpec {
@@ -66,6 +75,10 @@ impl NodeSpec {
 
     pub fn output(&self, name: &str) -> Option<&PortSpec> {
         self.outputs.iter().find(|port| port.name == name)
+    }
+
+    pub fn param(&self, name: &str) -> Option<&ParamSpec> {
+        self.params.iter().find(|param| param.name == name)
     }
 }
 

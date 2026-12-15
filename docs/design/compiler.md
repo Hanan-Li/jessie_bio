@@ -57,7 +57,7 @@ A node is a curated artifact comprising:
 - Container image (pinned by digest)
 - Wrapped nf-core module/subworkflow or custom script
 - Typed port declarations (inputs/outputs with semantic types + cardinality)
-- Parameter schema → auto-rendered form (defaults, ranges, scientist-grade help text): §4. Until M2 builds it, validation rejects any `params` on a canvas node rather than silently ignoring them
+- Parameter schema → auto-rendered form (defaults, ranges, scientist-grade help text): §4. Built in `crates/compiler/src/params.rs`; the inspector form comes later in M2
 - Resource hints (CPU/memory/disk classes)
 - **Execution class:** `batch` or `analysis` (see DESIGN.md §5)
 

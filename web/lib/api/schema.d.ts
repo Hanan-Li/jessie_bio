@@ -894,9 +894,17 @@ export interface components {
         }
       | {
           /** @enum {string} */
-          code: "unsupported_params";
-          names: string[];
+          code: "unknown_param";
           node: string;
+          param: string;
+        }
+      | {
+          /** @enum {string} */
+          code: "invalid_param";
+          node: string;
+          param: string;
+          /** @description What's wrong, for a person: "must be at most 10". */
+          reason: string;
         }
       | {
           /** @enum {string} */

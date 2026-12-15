@@ -205,13 +205,49 @@ impl ExecutionPlan {
         })?;
 
         files.insert("main.nf".to_string(), main_nf);
-        files.insert("nextflow.config".to_string(), NEXTFLOW_CONFIG.to_string());
+        // 5. Each step's parameters, as the `ext.args` its module reads.
+        let ext_args: Vec<(String, String)> = nodes
+            .iter()
+            .filter_map(|&node| Some((alias_of[&node].clone(), graph[node].ext_args()?)))
+            .collect();
+        let mut config = NEXTFLOW_CONFIG.to_string();
+        config.push_str(&process_config(&ext_args));
+        files.insert("nextflow.config".to_string(), config);
         let mut job_json = serde_json::to_string_pretty(&interface)?;
         job_json.push('\n');
         files.insert("job.json".to_string(), job_json);
 
         Ok(NextflowProject { files })
     }
+}
+
+/// The `process` block that hands each step its `ext.args`, selected by
+/// the step's process alias, or nothing when no step has any. Checked with
+/// Nextflow 26.10.5: `withName` on an alias sets that alias alone, so two
+/// steps using the same module keep their own settings.
+fn process_config(ext_args: &[(String, String)]) -> String {
+    if ext_args.is_empty() {
+        return String::new();
+    }
+    let mut config =
+        String::from("\n// Each step's parameters, as nf-core modules read them.\nprocess {\n");
+    for (alias, args) in ext_args {
+        config.push_str(&format!(
+            "    withName: '{alias}' {{ ext.args = {} }}\n",
+            groovy_string(args)
+        ));
+    }
+    config.push_str("}\n");
+    config
+}
+
+/// A Groovy single-quoted string literal. Parameter values can't contain
+/// a backslash or a quote of their own (`params.rs` refuses them), but text
+/// values are wrapped in single quotes for the shell, and those need
+/// escaping here: `--title 'Gut'` becomes `'--title \'Gut\''`.
+fn groovy_string(text: &str) -> String {
+    let escaped = text.replace('\\', "\\\\").replace('\'', "\\'");
+    format!("'{escaped}'")
 }
 
 /// Channel expression that reads a manifest back into Nextflow's usual
@@ -261,7 +297,7 @@ mod tests {
 
     use super::*;
     use crate::canvas::Canvas;
-    use crate::execution_plan::testing::{generic_registry, job_ids, plan};
+    use crate::execution_plan::testing::{generic_registry, job_ids, params_registry, plan};
     use crate::spec::test_registry;
     use crate::validate::validate;
 
@@ -346,6 +382,51 @@ mod tests {
             .unwrap();
 
         assert_matches_expected(&project, "from_earlier_job");
+    }
+
+    #[test]
+    fn parameters_go_into_ext_args_per_step() {
+        // The same module twice: one step with values set, one on defaults.
+        let canvas = Canvas::from_json(
+            &serde_json::json!({
+                "nodes": [
+                    {
+                        "id": "counter_1", "spec": "counter", "version": "0.1.0",
+                        "params": { "kmers": 9, "nogroup": true, "mode": "exact",
+                                    "title": "Gut samples, run 2" },
+                    },
+                    { "id": "counter_2", "spec": "counter", "version": "0.1.0" },
+                ],
+                "edges": [{
+                    "from": { "node": "counter_1", "port": "out" },
+                    "to": { "node": "counter_2", "port": "in" },
+                }],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let registry = params_registry();
+        let plan = ExecutionPlan::build(validate(&canvas, &registry).unwrap());
+
+        let project = plan.nextflow_project(JobId(0), &registry).unwrap();
+
+        assert_matches_expected(&project, "params");
+    }
+
+    #[test]
+    fn no_process_block_without_parameters() {
+        let plan = plan(&["b1"], &[]);
+        let project = plan
+            .nextflow_project(JobId(0), &generic_registry())
+            .unwrap();
+        assert_eq!(project.files["nextflow.config"], NEXTFLOW_CONFIG);
+    }
+
+    #[test]
+    fn groovy_strings_escape_quotes() {
+        assert_eq!(groovy_string("--kmers 9"), "'--kmers 9'");
+        assert_eq!(groovy_string("--title 'Gut'"), r"'--title \'Gut\''");
+        assert_eq!(groovy_string(r"a\b"), r"'a\\b'");
     }
 
     #[test]
