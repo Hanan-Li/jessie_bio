@@ -296,8 +296,8 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 
 *Milestones* (decided 2026-12-09). Each one runs end to end on a developer's machine, and plans are expected to be refined while building and testing:
 
-1. **M1 Reports plumbing:** agents upload report outputs; FastQC and MultiQC shown on the run graph in the sandboxed iframe; failed runs upload their Nextflow log. Designed in design/reports.md, built in the order of its §6.
-2. **M2 Parameters:** typed parameters in specs, `ext.args` codegen, inspector forms; export-as-Nextflow.
+1. **M1 Reports plumbing:** agents upload report outputs; FastQC and MultiQC shown on the run graph in the sandboxed iframe; failed runs upload their Nextflow log. Designed in design/reports.md, built in the order of its §6. Done 2026-12-14 (#53–#57).
+2. **M2 Parameters:** typed parameters in specs, `ext.args` codegen, inspector forms; export-as-Nextflow. Done 2026-12-15 (#59–#63; design/compiler.md §4).
 3. **M3 Quantification:** references (§5.3), fastp, Salmon index and quant, `single_end` in `meta`, containers pinned by digest; the first half of the "Standard RNA-seq" template.
 4. **M4 Samplesheet builder:** the inventory flow with agent data roots, sample metadata columns, the grid; replaces `register-dataset.sh`.
 5. **M5 Differential expression:** DESeq2, shinyngs, GSEA, the DE table, the full template. The RNA-seq vertical slice is done here.
@@ -337,7 +337,6 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 - Metadata field-level encryption design for sovereign tier
 - Multi-cloud (GCP) support order
 - Node marketplace / cross-workspace template sharing
-- Parameter design: decided 2026-12-09 in outline (design/compiler.md §4); details while building M2. Until then validation rejects parameters.
 - The frontend API design after P0c: read endpoints for the UI, an OpenAPI description and a generated TypeScript client (design/api.md). The initial UX (`docs/UX.md`, 2026-11-28) lists the endpoints its screens need (UX §6) and the decisions behind it (UX §7; D1, node positions stored as a separate `layout`, decided 2026-11-28).
 - The inventory flow and samplesheet builder back end (P1, designed in design/api.md).
 - Upload of outputs to workspace storage (customer storage or S3), which lifts the rule that dependent jobs run where their inputs are.
