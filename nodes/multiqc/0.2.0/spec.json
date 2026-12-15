@@ -1,0 +1,42 @@
+{
+  "id": "multiqc",
+  "version": "0.2.0",
+  "execution": {
+    "class": "batch",
+    "module": { "process": "MULTIQC", "file": "main.nf" }
+  },
+  "inputs": [
+    { "name": "multiqc_files", "type": { "format": "qc_report" }, "cardinality": "per_dataset" }
+  ],
+  "outputs": [
+    { "name": "report", "type": { "format": "html_report" }, "cardinality": "per_dataset" }
+  ],
+  "params": [
+    {
+      "name": "title",
+      "label": "Report title",
+      "help": "Shown at the top of the report and in the browser tab. Leave empty for MultiQC's default.",
+      "type": "text",
+      "default": "",
+      "max_length": 80,
+      "arg": "--title"
+    },
+    {
+      "name": "comment",
+      "label": "Comment",
+      "help": "A note printed at the top of the report, such as what the samples are or what changed since the last run.",
+      "type": "text",
+      "default": "",
+      "max_length": 200,
+      "arg": "--comment"
+    },
+    {
+      "name": "fullnames",
+      "label": "Keep full sample names",
+      "help": "Use file names as they are. By default MultiQC trims common endings such as _R1 or .fastq.gz to make sample names.",
+      "type": "boolean",
+      "default": false,
+      "arg": "--fullnames"
+    }
+  ]
+}

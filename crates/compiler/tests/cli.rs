@@ -45,8 +45,8 @@ fn compiles_the_test_canvas() {
         "main.nf",
         "nextflow.config",
         "job.json",
-        "modules/fastqc/0.1.0/main.nf",
-        "modules/multiqc/0.1.0/main.nf",
+        "modules/fastqc/0.2.0/main.nf",
+        "modules/multiqc/0.2.0/main.nf",
     ] {
         assert!(
             out.path().join("job-0").join(file).is_file(),

@@ -627,13 +627,8 @@ mod tests {
         assert_eq!(version["pipeline_id"], saved["pipeline_id"]);
         assert_eq!(version["pipeline_name"], "QC");
         assert_eq!(version["version"], 1);
-        // The canvas comes back as stored: the same, with each node's
-        // `params` written out even when empty.
-        let mut expected = test_canvas();
-        for node in expected["nodes"].as_array_mut().unwrap() {
-            node["params"] = json!({});
-        }
-        assert_eq!(version["canvas"], expected);
+        // The canvas comes back as stored, parameters included.
+        assert_eq!(version["canvas"], test_canvas());
         // Positions of nodes that aren't on the canvas are dropped.
         assert_eq!(
             version["layout"],

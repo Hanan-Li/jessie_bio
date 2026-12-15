@@ -173,8 +173,21 @@ mod tests {
         let specs = &reply.json()["specs"];
 
         // Ordered by id, then version.
-        assert_eq!(specs[0]["id"], "fastqc");
-        assert_eq!(specs[1]["id"], "multiqc");
+        let names: Vec<String> = specs
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|spec| format!("{} {}", spec["id"], spec["version"]).replace('"', ""))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "fastqc 0.1.0",
+                "fastqc 0.2.0",
+                "multiqc 0.1.0",
+                "multiqc 0.2.0"
+            ]
+        );
         let fastqc = &specs[0];
         assert_eq!(fastqc["class"], "batch");
         assert_eq!(
@@ -192,7 +205,10 @@ mod tests {
         assert_eq!(zip["type"], json!({ "format": "qc_report" }));
         assert_eq!(
             zip["connects_to"],
-            json!([{ "spec": "multiqc", "version": "0.1.0", "port": "multiqc_files" }])
+            json!([
+                { "spec": "multiqc", "version": "0.1.0", "port": "multiqc_files" },
+                { "spec": "multiqc", "version": "0.2.0", "port": "multiqc_files" },
+            ])
         );
         assert_eq!(fastqc["outputs"][0]["connects_to"], json!([]));
         assert!(

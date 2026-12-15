@@ -1,0 +1,25 @@
+{
+  "id": "fastqc",
+  "version": "0.2.0",
+  "execution": {
+    "class": "batch",
+    "module": { "process": "FASTQC", "file": "main.nf" }
+  },
+  "inputs": [
+    { "name": "reads", "type": { "format": "fastq", "paired": true }, "cardinality": "per_sample" }
+  ],
+  "outputs": [
+    { "name": "html", "type": { "format": "html_report" }, "cardinality": "per_sample" },
+    { "name": "zip", "type": { "format": "qc_report" }, "cardinality": "per_sample" }
+  ],
+  "params": [
+    {
+      "name": "nogroup",
+      "label": "Show every base position",
+      "help": "Report each base position separately instead of grouping positions past 50 bp into bins. Useful for long reads; the plots get wide.",
+      "type": "boolean",
+      "default": false,
+      "arg": "--nogroup"
+    }
+  ]
+}
