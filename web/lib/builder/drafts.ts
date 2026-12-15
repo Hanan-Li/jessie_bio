@@ -64,7 +64,14 @@ export function sameContent(
   const canonical = (x: typeof a) =>
     JSON.stringify([
       x.name,
-      x.canvas.nodes.map(({ id, spec, version }) => [id, spec, version]),
+      // Settings in key order, and none the same as `{}`: the server
+      // writes `params` out even when empty and keeps keys sorted.
+      x.canvas.nodes.map(({ id, spec, version, params }) => [
+        id,
+        spec,
+        version,
+        Object.entries(params ?? {}).sort(([k1], [k2]) => k1.localeCompare(k2)),
+      ]),
       x.canvas.edges,
       Object.entries(x.layout).sort(([k1], [k2]) => k1.localeCompare(k2)),
     ]);

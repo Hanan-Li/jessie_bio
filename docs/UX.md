@@ -14,7 +14,7 @@ The first web UI: what a scientist sees, built on the endpoints P0c already has 
 
 | Missing | Why | What v0 shows instead |
 |---|---|---|
-| Parameter forms | Specs can't declare parameters (§12) | The node inspector says "No settings for this step yet" |
+| Parameter forms | Built in P1 M2 (docs/design/compiler.md §4) | The inspector shows a form for each setting of the step's version |
 | Opening a report or downloading a file | Outputs stay on the agent's disk (§4.1) | Each output with its size, digest and where it lives (agent, path), with a copy button |
 | Creating a dataset from the browser | Digests need the bytes; the inventory flow is P1 (§4.3) | Datasets are read-only, with the `register-dataset.sh` command to add one |
 | Logs | The agent doesn't upload them | Failure reason, failed task and exit code, warnings |
@@ -74,7 +74,7 @@ Updates: poll `GET /api/runs/{id}` every 2 s while the run is unfinished, stop w
 
 - **Palette (left):** steps grouped by what they do (Quality control, Alignment, …; grouping comes from a spec field to add, falling back to "Other"), each with a one-line description and its input and output types as chips. Search box. Drag onto the canvas, or double-click to add.
 - **Canvas (centre, React Flow):** steps as cards with typed ports. Port colour comes from the semantic type (FASTQ, QC report, HTML report, …), and the port's shape from cardinality: a circle for per-sample, a square for per-dataset, so a gather edge (circle → square) is visible. Dragging from an output dims every incompatible input. An unconnected input is drawn as an **input slot** under its port, inside the card ("Run input: FASTQ, paired, one per sample"), since it becomes a run input at launch. (First drawn outside the card, at the canvas edge; it was clipped at the screen edge and could sit on a neighbouring step.)
-- **Inspector (right):** the selected step: name and version (a version picker when several exist), description, ports with their types in words, "No settings for this step yet".
+- **Inspector (right):** the selected step: name and version (a version picker when several exist), description, ports with their types in words, and a form for its settings (P1 M2).
 - **Toolbar:** pipeline name, version picker ("v3, saved 28 Nov"), **Save as new version**, **Run**, and a validity indicator ("Ready to run" / "2 problems").
 
 Validation: every change is sent to `POST /api/validate` after 500 ms of quiet. Each error is drawn on the node or edge it names, and listed in a problems drawer (§5.2). Save and Run are disabled with the reason shown while there are problems.
@@ -208,7 +208,7 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 - Prettier formats `web/` (`npm run format`), like `cargo fmt` for Rust.
 
 **As built (step 3, the builder's first part).**
-- Every edit is a typed **canvas operation** (`web/lib/builder/operations.ts`: `add_step`, `remove_step`, `connect`, `disconnect`), applied by a pure function, the same set the AI assistant will use (docs/AI_ASSISTANT.md §1). Step ids are `<spec>_<n>`, the smallest free number.
+- Every edit is a typed **canvas operation** (`web/lib/builder/operations.ts`: `add_step`, `remove_step`, `connect`, `disconnect`, `set_param`), applied by a pure function, the same set the AI assistant will use (docs/AI_ASSISTANT.md §1). Step ids are `<spec>_<n>`, the smallest free number.
 - **Undo is by snapshot** (David's decision, AI_ASSISTANT.md §4): the Zustand store copies canvas and layout at the start of a change and undo restores the copy. One history: a group of operations is one entry, a drag is one entry (`beginChange` at drag start, `endChange` at drag stop, nothing recorded if nothing moved), and an assistant turn will be one entry. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z.
 - **Positions:** steps without one go one column right of the steps that feed them, in the first free row (`web/lib/builder/layout.ts`), instead of elkjs: pipelines are a handful of steps, and this is a few lines with no dependency. elkjs can replace it if wiring gets dense.
 - **Compatible ports:** while a wire is dragged, every port it can't attach to fades; `isValidConnection` refuses the drop. The rules are the server's `connects_to`, plus structure the UI can check alone: not the same step, input not already fed, no loop.
@@ -219,7 +219,7 @@ Decided 2026-11-28 before any UI code: David reviewed the plan and approved it. 
 **As built (step 4, the builder's second part).**
 - **Live validation:** the canvas is sent to `POST /api/validate` 500 ms after the last edit (TanStack Query, keyed by the canvas, so an undo back to a checked canvas answers at once). The previous verdict stays on screen while the next one is checked, so problems don't flicker. A `422 invalid_pipeline` is a verdict, not an error; anything else shows "Couldn't check".
 - **Problems in plain words** (`web/lib/builder/problems.ts`, §5.2): each `details` entry becomes a message plus the steps and edge it names. A step with problems gets a red border and a count, a bad wire turns red, and the problems drawer under the canvas lists them all; clicking one selects the step and zooms to it.
-- **Inspector** (right panel): the selected step's version, problems, inputs and outputs in words, and "No settings for this step yet" until parameter forms (P1). With nothing selected: a summary and the run inputs, the ports that get a dataset at launch.
+- **Inspector** (right panel): the selected step's version, problems, inputs and outputs in words, and its settings: one field per setting the spec declares (`step-settings.tsx`). Typed fields commit on blur or Enter, so each change is one undo entry; values are checked in the browser with the server's rules (`lib/builder/params.ts`) and again by the server. Cards say how many settings a step changed. With nothing selected: a summary and the run inputs, the ports that get a dataset at launch.
 - **Save** is "Save as new version" once a pipeline exists: versions are immutable, so a save adds vN+1 and the builder reopens on it. Save is never disabled silently: the reason sits next to it ("Fix the 2 problems first", "No changes since v3", "That name is taken" with a link to that pipeline). A new pipeline can't reuse an existing name, because the API would add a version to that pipeline instead. After saving, the page waits for the pipeline's version list to refresh before opening vN+1; without it, the page fell back to the old version and kept the edits as a draft (caught in the browser check).
 - **Version picker:** a select in the toolbar. With unsaved edits it asks first ("Discard your draft?", focus on Keep editing), because a draft belongs to one base version.
 - Because Next keeps a page mounted after you leave it (step 2), saving a new pipeline resets the "New pipeline" builder, or it would reopen on what was just saved.

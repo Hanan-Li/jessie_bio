@@ -20,7 +20,7 @@ The edits are a small, typed set of **canvas operations**, the same ones the bui
 | `remove_step { node }` | Removes the node and every edge touching it |
 | `connect { from: { node, port }, to: { node, port } }` | Adds an edge |
 | `disconnect { from, to }` | Removes an edge |
-| `set_param { node, name, value }` | Later, once specs declare parameters (docs/design/compiler.md §3) |
+| `set_param { node, name, value }` | Sets a step's setting; `value: null` clears it back to the default (docs/design/compiler.md §4) |
 
 Because a person's drag and the assistant's tool call are the same operation: the canvas can show each edit as it happens, one assistant turn becomes one undo entry, and the assistant can never build anything a person couldn't, since the server's validation still checks every result.
 

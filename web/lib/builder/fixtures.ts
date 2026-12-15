@@ -18,6 +18,7 @@ export const fastqc: NodeSpec = {
       connects_to: [{ spec: "multiqc", version: "0.1.0", port: "multiqc_files" }],
     },
   ],
+  params: [],
 };
 
 export const multiqc: NodeSpec = {
@@ -31,6 +32,61 @@ export const multiqc: NodeSpec = {
       type: { format: "html_report" },
       cardinality: "per_dataset",
       connects_to: [],
+    },
+  ],
+  params: [],
+};
+
+/** MultiQC 0.2.0 as the library has it, plus made-up settings of the other types. */
+export const multiqc2: NodeSpec = {
+  ...multiqc,
+  version: "0.2.0",
+  params: [
+    {
+      name: "title",
+      label: "Report title",
+      help: "Shown at the top of the report.",
+      arg: "--title",
+      type: "text",
+      default: "",
+      max_length: 20,
+    },
+    {
+      name: "fullnames",
+      label: "Keep full sample names",
+      help: "Use file names as they are.",
+      arg: "--fullnames",
+      type: "boolean",
+      default: false,
+    },
+    {
+      name: "kmers",
+      label: "K-mer length",
+      help: "Length of the k-mers counted.",
+      arg: "--kmers",
+      type: "integer",
+      default: 7,
+      min: 2,
+      max: 10,
+    },
+    {
+      name: "cutoff",
+      label: "Cutoff",
+      help: "Smallest share reported.",
+      arg: "--cutoff",
+      type: "number",
+      default: 0.05,
+      min: 0,
+      max: 1,
+    },
+    {
+      name: "mode",
+      label: "Mode",
+      help: "How to count.",
+      arg: "--mode",
+      type: "choice",
+      default: "fast",
+      choices: ["fast", "exact"],
     },
   ],
 };

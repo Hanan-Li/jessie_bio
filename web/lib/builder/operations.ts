@@ -14,11 +14,16 @@
  */
 import type { Canvas, PortRef } from "@/lib/api/types";
 
+/** A setting's value as the canvas stores it (docs/design/compiler.md §4). */
+export type ParamValue = number | boolean | string;
+
 export type Operation =
   | { op: "add_step"; spec: string; version: string }
   | { op: "remove_step"; node: string }
   | { op: "connect"; from: PortRef; to: PortRef }
-  | { op: "disconnect"; from: PortRef; to: PortRef };
+  | { op: "disconnect"; from: PortRef; to: PortRef }
+  /** Set a step's setting, or with `value: null` clear it (back to the default). */
+  | { op: "set_param"; node: string; name: string; value: ParamValue | null };
 
 /** An operation that doesn't fit the canvas, such as connecting a missing node. */
 export class OperationError extends Error {
@@ -97,7 +102,36 @@ export function applyOperation(canvas: Canvas, operation: Operation): Applied {
       }
       return { canvas: { ...canvas, edges } };
     }
+    case "set_param": {
+      const { name, value } = operation;
+      requireNode(canvas, operation.node);
+      const nodes = canvas.nodes.map((node) => {
+        if (node.id !== operation.node) return node;
+        // Copy the step's settings, then change the copy: the canvas we
+        // were given must stay as it was.
+        const params = { ...node.params };
+        if (value === null) delete params[name];
+        else params[name] = value;
+        if (sameValues(node.params ?? {}, params)) return node;
+        // A step with no settings left has none written, as when it was added.
+        if (Object.keys(params).length === 0) {
+          const rest = { ...node };
+          delete rest.params;
+          return rest;
+        }
+        return { ...node, params };
+      });
+      // Nothing changed (the same value set again): the same canvas object,
+      // so the undo history records nothing.
+      if (nodes.every((node, i) => node === canvas.nodes[i])) return { canvas };
+      return { canvas: { ...canvas, nodes } };
+    }
   }
+}
+
+function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
 function requireNode(canvas: Canvas, id: string) {

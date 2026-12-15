@@ -6,6 +6,8 @@ import { typeInWords } from "@/lib/builder/words";
 
 import { useBuilder, useSpecs } from "./builder-context";
 import { useProblems } from "./problems-context";
+import { compareVersions, latestVersions } from "./palette";
+import { StepSettings } from "./step-settings";
 
 /**
  * The right-hand panel (docs/UX.md §4.4): the selected step, or with
@@ -24,7 +26,9 @@ export function Inspector() {
           id={node.id}
           version={node.version}
           spec={specs.get(specKey(node.spec, node.version))}
+          newer={newerVersion(specs, node.spec, node.version)}
           name={node.spec}
+          values={node.params}
         />
       ) : (
         <Overview />
@@ -33,16 +37,26 @@ export function Inspector() {
   );
 }
 
+/** The newest version of `spec` in the library, when it is newer than `version`. */
+function newerVersion(specs: Map<string, NodeSpec>, spec: string, version: string) {
+  const newest = latestVersions([...specs.values()]).find((s) => s.id === spec);
+  return newest && compareVersions(newest.version, version) > 0 ? newest.version : undefined;
+}
+
 function StepDetails({
   id,
   name,
   version,
   spec,
+  newer,
+  values,
 }: {
   id: string;
   name: string;
   version: string;
   spec: NodeSpec | undefined;
+  newer: string | undefined;
+  values: Record<string, unknown> | undefined;
 }) {
   const problems = useProblems().byNode.get(id) ?? [];
   return (
@@ -74,8 +88,19 @@ function StepDetails({
         <p className="text-destructive">This version isn&apos;t in the library.</p>
       )}
       <div>
-        <h3 className="mb-1 text-xs font-medium text-muted-foreground uppercase">Settings</h3>
-        <p className="text-muted-foreground">No settings for this step yet.</p>
+        <h3 className="mb-2 text-xs font-medium text-muted-foreground uppercase">Settings</h3>
+        {spec && spec.params.length > 0 ? (
+          <StepSettings node={id} params={spec.params} values={values} />
+        ) : (
+          <p className="text-muted-foreground">
+            This version has no settings.
+            {newer &&
+              ` Version ${newer} has some: remove this step and add it again from the left.`}
+          </p>
+        )}
+        {!spec && values && Object.keys(values).length > 0 && (
+          <StepSettings node={id} params={[]} values={values} />
+        )}
       </div>
     </div>
   );

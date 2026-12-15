@@ -29,6 +29,9 @@ export type StepNode = Node<StepData, "step">;
 export function StepCard({ id, data, selected }: NodeProps<StepNode>) {
   const { definition } = data;
   const problems = useProblems().byNode.get(id) ?? [];
+  const changed = useBuilder(
+    (s) => Object.keys(s.canvas.nodes.find((node) => node.id === id)?.params ?? {}).length,
+  );
   return (
     <div
       className={cn(
@@ -49,6 +52,7 @@ export function StepCard({ id, data, selected }: NodeProps<StepNode>) {
         </div>
         <div className="text-xs text-muted-foreground">
           {id} · v{data.version}
+          {changed > 0 && ` · ${changed === 1 ? "1 setting" : `${changed} settings`} changed`}
         </div>
       </div>
       {definition ? (

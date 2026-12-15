@@ -1,7 +1,7 @@
 //! The builder's palette (docs/UX.md §4.4, §6):
 //!
 //! ```text
-//! GET /api/node-specs → 200 { specs: [ { id, version, class, inputs, outputs } ] }
+//! GET /api/node-specs → 200 { specs: [ { id, version, class, inputs, outputs, params } ] }
 //! ```
 //!
 //! Every published spec with its typed ports. Each output port also lists
@@ -17,6 +17,7 @@
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
+use compiler::params::{ParamKind, ParamSpec};
 use compiler::spec::{NodeSpec, PortSpec, SpecRegistry};
 use compiler::types::can_connect;
 use protocol::types::{Cardinality, SemanticType};
@@ -51,6 +52,54 @@ struct SpecView {
     class: SpecClass,
     inputs: Vec<PortView>,
     outputs: Vec<OutputView>,
+    /// The step's settings, in the order the inspector shows them
+    /// (docs/design/compiler.md §4).
+    params: Vec<ParamView>,
+}
+
+/// One setting, with what the inspector needs to draw its field and check
+/// it while typing. The server checks again on validate and launch.
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = SpecParam)]
+struct ParamView {
+    name: String,
+    label: String,
+    help: String,
+    /// The tool's flag, e.g. `--title`, for people who know the tool.
+    arg: String,
+    #[serde(flatten)]
+    kind: ParamKindView,
+}
+
+/// The setting's type, its default and its rules: `{"type": "integer",
+/// "default": 7, "min": 2, "max": 10}`.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[schema(as = SpecParamKind)]
+enum ParamKindView {
+    Integer {
+        default: i64,
+        min: Option<i64>,
+        max: Option<i64>,
+    },
+    Number {
+        default: f64,
+        min: Option<f64>,
+        max: Option<f64>,
+    },
+    Boolean {
+        default: bool,
+    },
+    Choice {
+        default: String,
+        choices: Vec<String>,
+    },
+    Text {
+        default: String,
+        /// In characters. Text may hold letters, digits, spaces and
+        /// `_ . , : + -` only.
+        max_length: usize,
+    },
 }
 
 /// Analysis steps can be drawn and saved, but not launched yet (no agent
@@ -143,9 +192,35 @@ fn palette(registry: &SpecRegistry) -> SpecList {
                         .collect(),
                 })
                 .collect(),
+            params: spec.params.iter().map(param_view).collect(),
         })
         .collect();
     SpecList { specs }
+}
+
+fn param_view(param: &ParamSpec) -> ParamView {
+    // `.clone()` on the whole kind, then a `match` that moves each field
+    // out: simpler than borrowing each one and cloning them one by one.
+    let kind = match param.kind.clone() {
+        ParamKind::Integer { default, min, max } => ParamKindView::Integer { default, min, max },
+        ParamKind::Number { default, min, max } => ParamKindView::Number { default, min, max },
+        ParamKind::Boolean { default } => ParamKindView::Boolean { default },
+        ParamKind::Choice { default, choices } => ParamKindView::Choice { default, choices },
+        ParamKind::Text {
+            default,
+            max_length,
+        } => ParamKindView::Text {
+            default,
+            max_length,
+        },
+    };
+    ParamView {
+        name: param.name.clone(),
+        label: param.label.clone(),
+        help: param.help.clone(),
+        arg: param.arg.clone(),
+        kind,
+    }
 }
 
 fn port_view(port: &PortSpec) -> PortView {
@@ -214,6 +289,24 @@ mod tests {
         assert!(
             fastqc.get("execution").is_none(),
             "codegen details stay out"
+        );
+        assert_eq!(fastqc["params"], json!([]), "FastQC 0.1.0 has no settings");
+        // MultiQC 0.2.0's settings, each with its type's fields only.
+        assert_eq!(
+            specs[3]["params"][0],
+            json!({
+                "name": "title",
+                "label": "Report title",
+                "help": "Shown at the top of the report and in the browser tab. Leave empty for MultiQC's default.",
+                "arg": "--title",
+                "type": "text",
+                "default": "",
+                "max_length": 80
+            })
+        );
+        assert_eq!(
+            specs[3]["params"][2]["type"], "boolean",
+            "fullnames is a yes/no setting"
         );
     }
 
