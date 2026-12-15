@@ -143,7 +143,7 @@ The UI needs these before or alongside each screen (they are the "frontend API d
 |---|---|---|
 | Palette | `GET /api/node-specs`: every published spec with ports and types (built). A description and group per spec (new optional spec fields) come with the palette UI, step 3: adding them to an already-published spec version changes it, which the library sync refuses, so they need a new spec version or a sync rule for display-only fields | Builder |
 | Compatible ports | In the same response, each output port lists the inputs it can connect to, computed by the compiler's `can_connect`, so the browser never re-implements type rules | Builder |
-| Pipelines | `GET /api/pipelines` (name, latest version, updated); `GET /api/pipelines/{id}` (its versions); `GET /api/pipeline-versions/{id}` (canvas, layout, run inputs with types) | Builder, launch |
+| Pipelines | `GET /api/pipelines` (name, latest version, updated); `GET /api/pipelines/{id}` (its versions); `GET /api/pipeline-versions/{id}` (canvas, layout, run inputs with types); `GET /api/pipeline-versions/{id}/export` (zip of Nextflow projects, the builder's Export button) | Builder, launch |
 | Layout | `layout` saved with a version, outside the canvas (D1, decided) | Builder, run page |
 | Datasets | `GET /api/datasets` (counts, size, agent and environment), `GET /api/datasets/{id}` (samples, files, agent, runs that used it) (built, step 5) | Datasets, launch |
 | Runs | `GET /api/runs?state=` with pipeline name and version, dataset names, step counts (built, step 7) | Runs list |

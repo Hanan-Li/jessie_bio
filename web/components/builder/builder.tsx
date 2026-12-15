@@ -15,6 +15,7 @@ import { useValidation, type Verdict } from "@/lib/builder/validation";
 
 import { useBuilder, useBuilderStore } from "./builder-context";
 import { BuilderCanvas } from "./canvas";
+import { ExportButton } from "./export-button";
 import { Inspector } from "./inspector";
 import { Palette } from "./palette";
 import { ProblemsDrawer } from "./problems-drawer";
@@ -169,6 +170,7 @@ function Toolbar({
             checkFailed={check.failed}
             verdict={check.verdict}
           />
+          {base && !changed && <ExportButton versionId={base.id} />}
           {base && !changed && <RunButton versionId={base.id} check={check} />}
         </div>
       </div>

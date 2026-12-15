@@ -75,6 +75,27 @@ export async function apiText(path: string): Promise<string> {
   throw errorFrom(response.status, parseJson(text));
 }
 
+/**
+ * Download a file the API serves as an attachment (an export, say): the
+ * bytes and the file name from `Content-Disposition`. A plain link can't
+ * carry the development token, so the browser fetches it here instead.
+ */
+export async function apiDownload(path: string): Promise<{ blob: Blob; fileName: string }> {
+  const headers: Record<string, string> = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let response: Response;
+  try {
+    response = await fetch(path, { headers });
+  } catch {
+    throw new ApiError(0, "network_error", "Couldn't reach the server. Check your connection.");
+  }
+  if (!response.ok) throw errorFrom(response.status, parseJson(await response.text()));
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "download";
+  return { blob: await response.blob(), fileName };
+}
+
 function parseJson(text: string): unknown {
   if (text === "") return undefined;
   try {

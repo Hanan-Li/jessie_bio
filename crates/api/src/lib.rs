@@ -40,6 +40,7 @@ pub mod blobs;
 pub mod compute;
 pub mod datasets;
 pub mod error;
+pub mod export;
 pub mod files;
 pub mod links;
 pub mod node_library;
@@ -102,6 +103,7 @@ pub fn app(state: AppState) -> Router {
         .merge(agent_api::routes())
         .merge(node_specs::routes())
         .merge(pipelines::routes())
+        .merge(export::routes())
         .merge(datasets::routes())
         .merge(compute::routes())
         .merge(runs::routes())

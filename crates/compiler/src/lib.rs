@@ -7,11 +7,13 @@
 //! ExecutionPlan::build     PipelineGraph → jobs (segments, analysis nodes)
 //! ExecutionPlan::interface each job's inputs and outputs (job.json)
 //! ExecutionPlan::nextflow_project  one segment → main.nf + config + modules
+//! export::export_files     every job's project + README (export as Nextflow)
 //! ```
 
 pub mod canvas;
 pub mod codegen;
 pub mod execution_plan;
+pub mod export;
 pub mod job_interface;
 pub mod library;
 pub mod params;

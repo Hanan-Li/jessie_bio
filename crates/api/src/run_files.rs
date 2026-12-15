@@ -498,7 +498,7 @@ fn tag_end(bytes: &[u8], prefix: &[u8]) -> Option<usize> {
 
 /// The name for `Content-Disposition`: the agent chose it, so anything
 /// that could end the header's quoted string is replaced.
-fn safe_file_name(name: &str) -> String {
+pub(crate) fn safe_file_name(name: &str) -> String {
     name.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
