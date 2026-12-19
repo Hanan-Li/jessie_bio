@@ -231,6 +231,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["list_templates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/validate": {
     parameters: {
       query?: never;
@@ -972,6 +988,20 @@ export interface components {
       exit_code: number | null;
       name: string;
       status: components["schemas"]["TaskStatus"];
+    };
+    /** @description One template as the server holds it and the UI receives it. */
+    Template: {
+      canvas: components["schemas"]["Canvas"];
+      description: string;
+      /** @description The file name without `.json`: `rnaseq_quant`. */
+      id: string;
+      layout: {
+        [key: string]: components["schemas"]["Position"];
+      };
+      name: string;
+    };
+    TemplateList: {
+      templates: components["schemas"]["Template"][];
     };
     Valid: {
       valid: boolean;
@@ -1786,6 +1816,35 @@ export interface operations {
       };
       /** @description `run_finished`: nothing left to cancel */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_templates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every template, by id */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TemplateList"];
+        };
+      };
+      /** @description No development token, or a wrong one */
+      401: {
         headers: {
           [name: string]: unknown;
         };

@@ -49,5 +49,8 @@ describe("step settings", () => {
     expect(valueInWords(true)).toBe("Yes");
     expect(valueInWords("")).toBe("(empty)");
     expect(valueInWords(0.05)).toBe("0.05");
+    const mode = { ...multiqc2.params[4], labels: { fast: "Fast (approximate)" } } as SpecParam;
+    expect(valueInWords("fast", mode)).toBe("Fast (approximate)");
+    expect(valueInWords("exact", mode)).toBe("exact");
   });
 });

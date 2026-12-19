@@ -54,6 +54,10 @@ export type PipelineVersionView = Schemas["PipelineVersionView"];
 /** What a launch must supply for one unconnected input port. */
 export type RunInput = Schemas["RunInputView"];
 
+/** `GET /api/templates`: pipelines to start from (docs/design/quantification.md §7). */
+export type Template = Schemas["Template"];
+export type TemplateList = Schemas["TemplateList"];
+
 /** `POST /api/pipelines`. */
 export type CreatePipeline = Schemas["CreatePipeline"];
 export type PipelineCreated = Schemas["PipelineCreated"];
