@@ -34,12 +34,15 @@ impl ExecutionPlan {
             let graph_node = &graph[node];
 
             for port in &graph_node.spec.inputs {
-                let feeding_edge = graph
+                // Usually one edge or none; a `many` port can have several
+                // (docs/design/quantification.md §4), each its own input.
+                let feeding: Vec<_> = graph
                     .edges_directed(node, Incoming)
-                    .find(|edge| edge.weight().to_port == port.name);
+                    .filter(|edge| edge.weight().to_port == port.name)
+                    .collect();
 
-                let input = match feeding_edge {
-                    None => JobInput {
+                if feeding.is_empty() {
+                    let input = JobInput {
                         name: data_name(&graph_node.id, &port.name),
                         cardinality: port.cardinality,
                         ty: port.ty.clone(),
@@ -47,32 +50,33 @@ impl ExecutionPlan {
                             node: graph_node.id.clone(),
                             port: port.name.clone(),
                         },
-                    },
-                    Some(edge) => {
-                        let upstream = edge.source();
-                        let upstream_job = self.job_of(upstream);
-                        if upstream_job == job {
-                            continue; // wired inside the job
-                        }
-                        let upstream_node = &graph[upstream];
-                        let from_port = &edge.weight().from_port;
-                        let produced = upstream_node
-                            .spec
-                            .output(from_port)
-                            .expect("validation checked every edge's ports exist");
-                        JobInput {
-                            name: data_name(&upstream_node.id, from_port),
-                            cardinality: produced.cardinality,
-                            ty: produced.ty.clone(),
-                            source: InputSource::Job {
-                                job: upstream_job,
-                                node: upstream_node.id.clone(),
-                                port: from_port.clone(),
-                            },
-                        }
+                    };
+                    inputs.insert(input.name.clone(), input);
+                }
+                for edge in feeding {
+                    let upstream = edge.source();
+                    let upstream_job = self.job_of(upstream);
+                    if upstream_job == job {
+                        continue; // wired inside the job
                     }
-                };
-                inputs.insert(input.name.clone(), input);
+                    let upstream_node = &graph[upstream];
+                    let from_port = &edge.weight().from_port;
+                    let produced = upstream_node
+                        .spec
+                        .output(from_port)
+                        .expect("validation checked every edge's ports exist");
+                    let input = JobInput {
+                        name: data_name(&upstream_node.id, from_port),
+                        cardinality: produced.cardinality,
+                        ty: produced.ty.clone(),
+                        source: InputSource::Job {
+                            job: upstream_job,
+                            node: upstream_node.id.clone(),
+                            port: from_port.clone(),
+                        },
+                    };
+                    inputs.insert(input.name.clone(), input);
+                }
             }
 
             for port in &graph_node.spec.outputs {

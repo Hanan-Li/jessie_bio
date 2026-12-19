@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, bail, ensure};
 
 use crate::spec::{Execution, NodeSpec};
-use crate::types::SemanticType;
+use crate::types::{Cardinality, SemanticType};
 
 /// One node version from the library: its spec, the directory holding its
 /// files, and (for batch nodes) the Nextflow module's source text, which
@@ -61,6 +61,22 @@ fn load_node(dir: &Path) -> anyhow::Result<LibraryNode> {
             port.name
         );
     }
+    // `many` gathers every feeding edge into one list, which only means
+    // something for a per-dataset input (docs/design/quantification.md §4).
+    for port in &spec.outputs {
+        ensure!(
+            !port.many,
+            "output `{}` can't be `many`; only inputs can",
+            port.name
+        );
+    }
+    for port in &spec.inputs {
+        ensure!(
+            !port.many || port.cardinality == Cardinality::PerDataset,
+            "input `{}` is `many`, so it must be per-dataset",
+            port.name
+        );
+    }
 
     let mut module_source = None;
     if let Execution::Batch { module } = &spec.execution {
@@ -85,6 +101,7 @@ fn load_node(dir: &Path) -> anyhow::Result<LibraryNode> {
             "{} does not declare `{declaration}`",
             module.file
         );
+        check_container_pinned(&source).with_context(|| format!("in {}", module.file))?;
         module_source = Some(source);
     }
 
@@ -93,6 +110,26 @@ fn load_node(dir: &Path) -> anyhow::Result<LibraryNode> {
         dir: dir.to_path_buf(),
         module_source,
     })
+}
+
+/// Every `container` line must name its image by digest
+/// (`image@sha256:…`), not only by tag: a tag can be moved to another
+/// image, and the cache and provenance rely on knowing exactly what ran
+/// (DESIGN.md §5.2, docs/design/quantification.md §6).
+fn check_container_pinned(source: &str) -> anyhow::Result<()> {
+    let containers: Vec<&str> = source
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("container "))
+        .collect();
+    ensure!(!containers.is_empty(), "the module has no `container` line");
+    for line in containers {
+        ensure!(
+            line.contains("@sha256:"),
+            "`{line}` must pin the image by digest (`image@sha256:…`)"
+        );
+    }
+    Ok(())
 }
 
 /// Subdirectories of `dir`, sorted by name so loading order is deterministic.
@@ -146,6 +183,10 @@ mod tests {
         );
     }
 
+    /// A minimal module that passes every check.
+    const TOOL_MODULE: &str =
+        "process TOOL {\n    container \"example.org/tool:1.0@sha256:0123abcd\"\n}\n";
+
     /// A one-node library in a temporary directory, deleted when dropped.
     fn library_with(id: &str, version: &str, spec: &str, module: &str) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
@@ -174,14 +215,14 @@ mod tests {
     #[test]
     fn accepts_a_well_formed_node() {
         let spec = batch_spec("tool", "1.0.0", "TOOL", "main.nf");
-        let root = library_with("tool", "1.0.0", &spec, "process TOOL {\n}\n");
+        let root = library_with("tool", "1.0.0", &spec, TOOL_MODULE);
         assert_eq!(load_library(root.path()).unwrap().len(), 1);
     }
 
     #[test]
     fn rejects_spec_in_the_wrong_directory() {
         let spec = batch_spec("tool", "2.0.0", "TOOL", "main.nf");
-        let root = library_with("tool", "1.0.0", &spec, "process TOOL {\n}\n");
+        let root = library_with("tool", "1.0.0", &spec, TOOL_MODULE);
         assert!(error_of(&root).contains("spec says tool 2.0.0"));
     }
 
@@ -202,14 +243,80 @@ mod tests {
             "outputs": [],
         })
         .to_string();
-        let root = library_with("tool", "1.0.0", &spec, "process TOOL {\n}\n");
+        let root = library_with("tool", "1.0.0", &spec, TOOL_MODULE);
         assert!(error_of(&root).contains("port `reads` has a format this compiler doesn't know"));
     }
 
     #[test]
     fn rejects_module_outside_the_node_directory() {
         let spec = batch_spec("tool", "1.0.0", "TOOL", "../../secrets.nf");
-        let root = library_with("tool", "1.0.0", &spec, "process TOOL {\n}\n");
+        let root = library_with("tool", "1.0.0", &spec, TOOL_MODULE);
         assert!(error_of(&root).contains("must be inside the node directory"));
+    }
+
+    #[test]
+    fn rejects_a_container_pinned_only_by_tag() {
+        let spec = batch_spec("tool", "1.0.0", "TOOL", "main.nf");
+        let module = "process TOOL {\n    container \"example.org/tool:1.0\"\n}\n";
+        let root = library_with("tool", "1.0.0", &spec, module);
+        assert!(error_of(&root).contains("must pin the image by digest"));
+    }
+
+    #[test]
+    fn rejects_a_module_without_a_container() {
+        let spec = batch_spec("tool", "1.0.0", "TOOL", "main.nf");
+        let root = library_with("tool", "1.0.0", &spec, "process TOOL {\n}\n");
+        assert!(error_of(&root).contains("no `container` line"));
+    }
+
+    fn spec_with_ports(inputs: serde_json::Value, outputs: serde_json::Value) -> String {
+        serde_json::json!({
+            "id": "tool",
+            "version": "1.0.0",
+            "execution": { "class": "batch", "module": { "process": "TOOL", "file": "main.nf" } },
+            "inputs": inputs,
+            "outputs": outputs,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn accepts_a_many_per_dataset_input() {
+        let port = serde_json::json!([{ "name": "qc", "type": { "format": "qc_report" },
+            "cardinality": "per_dataset", "many": true }]);
+        let root = library_with(
+            "tool",
+            "1.0.0",
+            &spec_with_ports(port, serde_json::json!([])),
+            TOOL_MODULE,
+        );
+        let nodes = load_library(root.path()).unwrap();
+        assert!(nodes[0].spec.inputs[0].many);
+    }
+
+    #[test]
+    fn rejects_a_many_per_sample_input() {
+        let port = serde_json::json!([{ "name": "qc", "type": { "format": "qc_report" },
+            "cardinality": "per_sample", "many": true }]);
+        let root = library_with(
+            "tool",
+            "1.0.0",
+            &spec_with_ports(port, serde_json::json!([])),
+            TOOL_MODULE,
+        );
+        assert!(error_of(&root).contains("input `qc` is `many`, so it must be per-dataset"));
+    }
+
+    #[test]
+    fn rejects_a_many_output() {
+        let port = serde_json::json!([{ "name": "qc", "type": { "format": "qc_report" },
+            "cardinality": "per_dataset", "many": true }]);
+        let root = library_with(
+            "tool",
+            "1.0.0",
+            &spec_with_ports(serde_json::json!([]), port),
+            TOOL_MODULE,
+        );
+        assert!(error_of(&root).contains("output `qc` can't be `many`"));
     }
 }

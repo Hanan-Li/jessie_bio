@@ -118,6 +118,9 @@ struct PortView {
     #[serde(rename = "type")]
     ty: SemanticType,
     cardinality: Cardinality,
+    /// An input that takes any number of edges (MultiQC's), not at most
+    /// one (docs/design/quantification.md §4). Always false on outputs.
+    many: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -228,6 +231,7 @@ fn port_view(port: &PortSpec) -> PortView {
         name: port.name.clone(),
         ty: port.ty.clone(),
         cardinality: port.cardinality,
+        many: port.many,
     }
 }
 
@@ -270,7 +274,8 @@ mod tests {
             json!({
                 "name": "reads",
                 "type": { "format": "fastq", "paired": true },
-                "cardinality": "per_sample"
+                "cardinality": "per_sample",
+                "many": false
             })
         );
         // FastQC's zip (a QC report) feeds MultiQC; its HTML report feeds

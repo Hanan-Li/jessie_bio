@@ -1,0 +1,47 @@
+{
+  "format_version": 1,
+  "inputs": [
+    {
+      "name": "qc_1__reads",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "fastq",
+        "paired": true
+      },
+      "source": {
+        "from": "run",
+        "node": "qc_1",
+        "port": "reads"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "qc_1__zip",
+      "node": "qc_1",
+      "port": "zip",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      }
+    },
+    {
+      "name": "report_1__html",
+      "node": "report_1",
+      "port": "html",
+      "cardinality": "per_dataset",
+      "type": {
+        "format": "html_report"
+      }
+    },
+    {
+      "name": "summary_1__table",
+      "node": "summary_1",
+      "port": "table",
+      "cardinality": "per_dataset",
+      "type": {
+        "format": "qc_report"
+      }
+    }
+  ]
+}
