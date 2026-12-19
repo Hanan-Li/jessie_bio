@@ -23,7 +23,7 @@ Consequences:
 The canvas is never executed directly. It **compiles to real Nextflow DSL2**: generated workflow code importing curated modules, wired per the canvas, with pinned node versions and container digests.
 
 - **Export-as-Nextflow** is a first-class feature: inspectable, runnable-elsewhere code. This is the trust-building escape hatch for institutional bioinformaticians.
-- Compilation validates the full graph before any compute is touched: every spec and port exists, connected types are compatible, each input is fed at most once, node ids are valid identifiers, and there are no cycles. All errors are reported at once. Unconnected inputs are allowed: they become run inputs. Parameters are rejected until specs can declare them (§3).
+- Compilation validates the full graph before any compute is touched: every spec and port exists, connected types are compatible, each input is fed at most once (unless its port accepts many, quantification.md §4), node ids are valid identifiers, and there are no cycles. All errors are reported at once. Unconnected inputs are allowed: they become run inputs. Parameters are rejected until specs can declare them (§3).
 - Generated code targets Nextflow's **strict syntax**, pinned to Nextflow 26.10.5, so output is linted by Nextflow itself in CI.
 
 **Segmentation.** A canvas is not compiled into one Nextflow run, nor one run per node. The compiler partitions it into **segments** — connected groups of batch nodes — and each segment becomes one Nextflow run. Boundaries fall only where they are needed anyway: at analysis nodes (which bypass Nextflow) and at cache hits.
@@ -120,4 +120,4 @@ process {
 
 ## 5. Sample metadata
 
-*Decided 2026-12-09 (P1 review).* Each sample in a dataset carries metadata columns (condition, replicate, batch, …), entered in the samplesheet builder (DESIGN.md §3.5). The compiler puts them into each sample's `meta` map, together with `single_end`, which it knows from `Fastq { paired }` and which fastp and Salmon need (DESIGN.md §12). Nodes that compare groups, such as DESeq2, take the comparison as a parameter chosen from the dataset's columns ("compare *condition*: treated vs control").
+*Decided 2026-12-09 (P1 review).* Each sample in a dataset carries metadata columns (condition, replicate, batch, …), entered in the samplesheet builder (DESIGN.md §3.5). The compiler puts them into each sample's `meta` map, together with `single_end`, which it knows from `Fastq { paired }` and which fastp and Salmon need (DESIGN.md §12; how, in quantification.md §5). Nodes that compare groups, such as DESeq2, take the comparison as a parameter chosen from the dataset's columns ("compare *condition*: treated vs control").

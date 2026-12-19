@@ -66,6 +66,8 @@ As built (PR 5, part 2, `client.rs`): each call returns what the agent must act 
 
 *Outputs stay on the agent's machine in P0c.* (P1 adds one exception: report outputs and failure logs are uploaded to the control plane, DESIGN.md §3.7; the upload is in reports.md §2.) `result.json` records where each file is, including which agent or machine holds it; uploading to the workspace's storage (customer storage or S3) comes later. Until then, a job that reads another job's outputs must run where those outputs are: the scheduler places it on the same agent, or the same machine when agents share a filesystem. With one agent this happens by itself, but it is an explicit rule, so a second agent can never lease a job whose inputs it can't reach. The same "move work to data" idea as DESIGN.md §5.4.
 
+An output may be a directory (Salmon's index, from M3): its digest is the digest of its tree, the same `Tree` as a project (§4), and its size the sum of its files (quantification.md §3).
+
 
 ## 6. Versioning
 
