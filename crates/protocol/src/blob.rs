@@ -122,6 +122,19 @@ impl Tree {
         Ok((tree, blobs.into_values().collect()))
     }
 
+    /// A tree from files already hashed, checking every path. The agent
+    /// uses it for directory outputs, whose files are hashed one at a time
+    /// from disk rather than held in memory.
+    pub fn from_listing(files: BTreeMap<String, BlobRef>) -> Result<Tree, BlobError> {
+        for path in files.keys() {
+            check_path(path)?;
+        }
+        Ok(Tree {
+            format_version: FormatVersion::current(),
+            files,
+        })
+    }
+
     /// The tree as a blob of its own; its digest is the project's digest.
     pub fn to_blob(&self, algorithm: HashAlgorithm) -> Blob {
         let bytes = serde_json::to_vec(self).expect("a tree always serializes");
@@ -262,5 +275,28 @@ mod tests {
         let json = serde_json::json!({ "format_version": 1, "files": { "../evil": blob } });
         let err = Tree::from_blob_bytes(json.to_string().as_bytes()).unwrap_err();
         assert!(matches!(err, BlobError::BadPath { .. }), "{err}");
+    }
+
+    #[test]
+    fn a_listing_becomes_the_tree_its_files_would() {
+        let files = BTreeMap::from([("a/b.txt".to_string(), b"hi".to_vec())]);
+        let (from_bytes, _) = Tree::from_files(HashAlgorithm::Sha256, files).unwrap();
+        let listing = BTreeMap::from([(
+            "a/b.txt".to_string(),
+            BlobRef::of(HashAlgorithm::Sha256, b"hi"),
+        )]);
+        assert_eq!(Tree::from_listing(listing).unwrap(), from_bytes);
+    }
+
+    #[test]
+    fn a_listing_with_a_bad_path_is_refused() {
+        let listing = BTreeMap::from([(
+            "../escape".to_string(),
+            BlobRef::of(HashAlgorithm::Sha256, b"x"),
+        )]);
+        assert!(matches!(
+            Tree::from_listing(listing),
+            Err(BlobError::BadPath { .. })
+        ));
     }
 }

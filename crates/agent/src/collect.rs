@@ -15,7 +15,7 @@ use protocol::result::{OutputFile, OutputResult};
 use protocol::types::Cardinality;
 use tokio::fs;
 
-use crate::hashing::hash_file;
+use crate::hashing::{hash_dir, hash_file};
 use crate::stage::StagedRun;
 
 pub async fn collect(
@@ -68,7 +68,8 @@ async fn per_sample_files(dir: &Path, algorithm: HashAlgorithm) -> anyhow::Resul
     Ok(files)
 }
 
-/// Hash every file directly in `dir`, in name order.
+/// Hash every entry directly in `dir`, in name order: files, and
+/// directories as trees (docs/design/protocol.md §5).
 async fn files_in(
     dir: &Path,
     sample: Option<String>,
@@ -76,13 +77,12 @@ async fn files_in(
 ) -> anyhow::Result<Vec<OutputFile>> {
     let mut files = Vec::new();
     for path in sorted_entries(dir).await? {
-        if fs::metadata(&path).await?.is_dir() {
-            bail!(
-                "{} is a directory; directory outputs are not supported yet",
-                path.display()
-            );
-        }
-        let (digest, size) = hash_file(path.clone(), algorithm).await?;
+        // A directory (a Salmon index) is one item, hashed as a tree.
+        let (digest, size) = if fs::metadata(&path).await?.is_dir() {
+            hash_dir(path.clone(), algorithm).await?
+        } else {
+            hash_file(path.clone(), algorithm).await?
+        };
         files.push(OutputFile {
             sample: sample.clone(),
             path: path.display().to_string(),
@@ -241,20 +241,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn directory_outputs_are_reported_clearly() {
+    async fn a_directory_is_one_output_file_hashed_as_a_tree() {
+        let (run, staged) = staged_with(
+            vec![output("idx__index", Cardinality::PerDataset)],
+            &[
+                "idx__index/salmon/info.json",
+                "idx__index/salmon/sub/refseq.bin",
+            ],
+        );
+
+        let results = collect(&staged, HashAlgorithm::Sha256).await.unwrap();
+
+        let files = &results[0].files;
+        assert_eq!(files.len(), 1, "the directory is one item: {files:?}");
+        let dir = run.path().join("results/idx__index/salmon");
+        assert_eq!(files[0].path, dir.display().to_string());
+        let expected = crate::hashing::hash_dir(dir, HashAlgorithm::Sha256)
+            .await
+            .unwrap();
+        assert_eq!((files[0].digest.clone(), files[0].size), expected);
+        let manifest = std::fs::read_to_string(&results[0].manifest).unwrap();
+        assert!(manifest.ends_with("/idx__index/salmon\n"), "{manifest}");
+    }
+
+    #[tokio::test]
+    async fn per_sample_directories_keep_their_sample() {
         let (_run, staged) = staged_with(
-            vec![output("mqc__data", Cardinality::PerDataset)],
-            &["mqc__data/multiqc_data/stats.txt"],
+            vec![output("quant__quant", Cardinality::PerSample)],
+            &["quant__quant/S1/S1/quant.sf", "quant__quant/S2/S2/quant.sf"],
         );
-        let err = collect(&staged, HashAlgorithm::Sha256).await.unwrap_err();
-        let message = format!("{err:#}");
-        assert!(
-            message.contains("collecting output `mqc__data`"),
-            "{message}"
-        );
-        assert!(
-            message.contains("directory outputs are not supported yet"),
-            "{message}"
-        );
+        let results = collect(&staged, HashAlgorithm::Sha256).await.unwrap();
+        let samples: Vec<_> = results[0]
+            .files
+            .iter()
+            .map(|file| file.sample.as_deref())
+            .collect();
+        assert_eq!(samples, vec![Some("S1"), Some("S2")]);
     }
 }
