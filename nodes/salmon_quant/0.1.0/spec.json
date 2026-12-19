@@ -1,0 +1,33 @@
+{
+  "id": "salmon_quant",
+  "version": "0.1.0",
+  "execution": {
+    "class": "batch",
+    "module": { "process": "SALMON_QUANT", "file": "main.nf" }
+  },
+  "inputs": [
+    { "name": "reads", "type": { "format": "fastq", "paired": true }, "cardinality": "per_sample" },
+    { "name": "index", "type": { "format": "salmon_index" }, "cardinality": "per_dataset" }
+  ],
+  "outputs": [
+    { "name": "quant", "type": { "format": "salmon_quant" }, "cardinality": "per_sample" },
+    { "name": "qc", "type": { "format": "qc_report" }, "cardinality": "per_sample" }
+  ],
+  "params": [
+    {
+      "name": "lib_type",
+      "label": "Library type",
+      "help": "How the reads relate to the transcripts: whether pairs face inward and which strand each read comes from. Salmon detects it from the data by default; set it when you know the kit, so Salmon doesn't have to guess.",
+      "type": "choice",
+      "default": "A",
+      "choices": ["A", "IU", "ISR", "ISF"],
+      "labels": {
+        "A": "Detect automatically",
+        "IU": "Unstranded",
+        "ISR": "Stranded, read 1 reverse (dUTP, e.g. Illumina TruSeq Stranded)",
+        "ISF": "Stranded, read 1 forward"
+      },
+      "arg": "--libType"
+    }
+  ]
+}

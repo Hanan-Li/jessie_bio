@@ -1,0 +1,114 @@
+{
+  "format_version": 1,
+  "inputs": [
+    {
+      "name": "fastp_1__reads",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "fastq",
+        "paired": true
+      },
+      "source": {
+        "from": "run",
+        "node": "fastp_1",
+        "port": "reads"
+      }
+    },
+    {
+      "name": "reference_1__transcriptome",
+      "cardinality": "per_dataset",
+      "type": {
+        "format": "transcriptome"
+      },
+      "source": {
+        "from": "run",
+        "node": "reference_1",
+        "port": "transcriptome"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "fastp_1__html",
+      "node": "fastp_1",
+      "port": "html",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "html_report"
+      }
+    },
+    {
+      "name": "fastp_1__json",
+      "node": "fastp_1",
+      "port": "json",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      }
+    },
+    {
+      "name": "fastp_1__reads",
+      "node": "fastp_1",
+      "port": "reads",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "fastq",
+        "paired": true
+      }
+    },
+    {
+      "name": "fastqc_1__html",
+      "node": "fastqc_1",
+      "port": "html",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "html_report"
+      }
+    },
+    {
+      "name": "fastqc_1__zip",
+      "node": "fastqc_1",
+      "port": "zip",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      }
+    },
+    {
+      "name": "multiqc_1__report",
+      "node": "multiqc_1",
+      "port": "report",
+      "cardinality": "per_dataset",
+      "type": {
+        "format": "html_report"
+      }
+    },
+    {
+      "name": "salmon_index_1__index",
+      "node": "salmon_index_1",
+      "port": "index",
+      "cardinality": "per_dataset",
+      "type": {
+        "format": "salmon_index"
+      }
+    },
+    {
+      "name": "salmon_quant_1__qc",
+      "node": "salmon_quant_1",
+      "port": "qc",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      }
+    },
+    {
+      "name": "salmon_quant_1__quant",
+      "node": "salmon_quant_1",
+      "port": "quant",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "salmon_quant"
+      }
+    }
+  ]
+}

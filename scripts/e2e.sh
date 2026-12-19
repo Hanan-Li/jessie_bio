@@ -124,20 +124,26 @@ echo "run $run"
 echo "== agent serve --stub"
 export JESSIE_AGENT_TOKEN
 "$agent" serve --server "$api_url" --work-dir "$work/agent" \
-    --cache-dir "$work/blobs" --stub > "$work/agent.log" 2>&1 &
+    --cache-dir "$work/blobs" --references-dir "$work/references" --stub \
+    > "$work/agent.log" 2>&1 &
 agent_pid=$!
 
+# Wait for run $1 to end; leaves its status in $status and $state.
+wait_for_run() {
+    local deadline=$((SECONDS + timeout_secs))
+    while :; do
+        status=$(curl -sS --fail-with-body "$api_url/api/runs/$1" -H "$auth") \
+            || fail "GET /api/runs/$1 failed: $status"
+        state=$(jq -r .state <<< "$status")
+        [ "$state" != running ] && break
+        kill -0 "$agent_pid" 2>/dev/null || fail "agent serve exited while the run was running"
+        [ "$SECONDS" -lt "$deadline" ] || fail "the run was still running after ${timeout_secs}s"
+        sleep 1
+    done
+}
+
 echo "== wait for the run to finish (up to ${timeout_secs}s)"
-deadline=$((SECONDS + timeout_secs))
-while :; do
-    status=$(curl -sS --fail-with-body "$api_url/api/runs/$run" -H "$auth") \
-        || fail "GET /api/runs/$run failed: $status"
-    state=$(jq -r .state <<< "$status")
-    [ "$state" != running ] && break
-    kill -0 "$agent_pid" 2>/dev/null || fail "agent serve exited while the run was running"
-    [ "$SECONDS" -lt "$deadline" ] || fail "the run was still running after ${timeout_secs}s"
-    sleep 1
-done
+wait_for_run "$run"
 echo "$status" > "$work/status.json"
 [ "$state" = succeeded ] || fail "the run ended $state: $(jq -c '.jobs' <<< "$status")"
 
@@ -185,5 +191,37 @@ while IFS=$'\t' read -r uri digest; do
 done < <(jq -r '.jobs[].outputs[] | select(.name | endswith("__html") or endswith("__report"))
                 | [.uri, .digest] | @tsv' <<< "$status")
 [ "$reports" -eq 3 ] || fail "expected 3 reports, found $reports"
+
+echo "== the quantification pipeline (docs/design/quantification.md)"
+# A Reference step (the test genome, downloaded from GitHub), fastp, Salmon
+# index and quant (directory outputs), and MultiQC fed by three steps.
+canvas="$repo/crates/compiler/testdata/rnaseq_quant.canvas.json"
+quant_version=$(post /api/pipelines \
+    "$(jq -n --slurpfile canvas "$canvas" '{name: "e2e quantification", canvas: $canvas[0]}')" \
+    | jq -r .pipeline_version_id)
+run=$(post /api/runs "$(jq -n --arg pv "$quant_version" --arg env "$env_id" --arg ds "$dataset" \
+    '{pipeline_version_id: $pv, compute_env: $env, inputs: {fastp_1__reads: $ds}}')" \
+    | jq -r .run_id)
+echo "run $run"
+wait_for_run "$run"
+echo "$status" > "$work/quant-status.json"
+[ "$state" = succeeded ] || fail "the quantification run ended $state: $(jq -c '.jobs' <<< "$status")"
+
+# fastp, FastQC and Salmon quant per sample, one index, one MultiQC.
+tasks=$(jq '[.jobs[].tasks[] | select(.status == "completed")] | length' <<< "$status")
+[ "$tasks" -eq 8 ] || fail "expected 8 completed tasks, found $tasks"
+
+# The transcriptome was downloaded once, into the reference store, and is
+# what the Reference step's spec says it is.
+spec="$repo/nodes/reference_genome/0.1.0/spec.json"
+want=$(jq -r '.execution.genomes.test_yeast.files.transcriptome.digest' "$spec")
+stored=$(find "$work/references/sha256" -type f -name transcriptome.fasta)
+[ -n "$stored" ] || fail "the test transcriptome was not downloaded into the reference store"
+[ "sha256:$(sha256sum "$stored" | cut -d' ' -f1)" = "$want" ] \
+    || fail "the downloaded transcriptome doesn't match its digest"
+
+# The index is a directory output: one item, a directory on disk.
+index=$(jq -r '.jobs[].outputs[] | select(.name == "salmon_index_1__index") | .uri' <<< "$status")
+[ -d "${index#file://}" ] || fail "salmon_index_1__index is not a directory: $index"
 
 echo "e2e OK"

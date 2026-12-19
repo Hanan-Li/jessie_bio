@@ -1,0 +1,74 @@
+{
+  "id": "reference_genome",
+  "version": "0.1.0",
+  "execution": {
+    "class": "reference",
+    "genomes": {
+      "ensembl_grch38_116": {
+        "label": "Human GRCh38 (Ensembl 116)",
+        "files": {
+          "transcriptome": {
+            "url": "https://ftp.ensembl.org/pub/release-116/fasta/homo_sapiens/cdna/Homo_sapiens.GRCh38.cdna.all.fa.gz",
+            "digest": "sha256:683eb19310c40bf1396e4718f45afa2ce86755717c0990f47a171f535d248ea1",
+            "size": 183898799
+          },
+          "annotation": {
+            "url": "https://ftp.ensembl.org/pub/release-116/gtf/homo_sapiens/Homo_sapiens.GRCh38.116.gtf.gz",
+            "digest": "sha256:ed992f0eac7197d9627bda618f8f831ba355c95bd5d0796af785387d462828b6",
+            "size": 141121632
+          }
+        }
+      },
+      "ensembl_grcm39_116": {
+        "label": "Mouse GRCm39 (Ensembl 116)",
+        "files": {
+          "transcriptome": {
+            "url": "https://ftp.ensembl.org/pub/release-116/fasta/mus_musculus/cdna/Mus_musculus.GRCm39.cdna.all.fa.gz",
+            "digest": "sha256:6084ad63885ae147c8670c5f85ec540dfe34b8bb34035a6ca427e737d01fc20e",
+            "size": 127634114
+          },
+          "annotation": {
+            "url": "https://ftp.ensembl.org/pub/release-116/gtf/mus_musculus/Mus_musculus.GRCm39.116.gtf.gz",
+            "digest": "sha256:5c29fd9e3157cf40fdbbf76ab25bfe7f79aa61313e0b672664ddb0cb251c02e1",
+            "size": 107856522
+          }
+        }
+      },
+      "test_yeast": {
+        "label": "Test genome (yeast subset, for trying things out)",
+        "files": {
+          "transcriptome": {
+            "url": "https://raw.githubusercontent.com/nf-core/test-datasets/9dd6d014f560e182047992834a8d267214fbccd1/reference/transcriptome.fasta",
+            "digest": "sha256:4f6a6733546b01a96a71f13c63215d9b854dfb1873c2fa484ed69707d6443ac3",
+            "size": 155606
+          },
+          "annotation": {
+            "url": "https://raw.githubusercontent.com/nf-core/test-datasets/9dd6d014f560e182047992834a8d267214fbccd1/reference/genes.gtf",
+            "digest": "sha256:8d9e66311d90f14517cdb8683066d4b376547ea7c2153b05b510fb9ba7988835",
+            "size": 204286
+          }
+        }
+      }
+    }
+  },
+  "inputs": [],
+  "outputs": [
+    { "name": "transcriptome", "type": { "format": "transcriptome" }, "cardinality": "per_dataset" },
+    { "name": "annotation", "type": { "format": "annotation" }, "cardinality": "per_dataset" }
+  ],
+  "params": [
+    {
+      "name": "genome",
+      "label": "Genome",
+      "help": "The organism and annotation release your samples are compared against. Every step fed by this one uses the same genome. The test genome is tiny and only matches the test reads.",
+      "type": "choice",
+      "default": "test_yeast",
+      "choices": ["ensembl_grch38_116", "ensembl_grcm39_116", "test_yeast"],
+      "labels": {
+        "ensembl_grch38_116": "Human GRCh38 (Ensembl 116)",
+        "ensembl_grcm39_116": "Mouse GRCm39 (Ensembl 116)",
+        "test_yeast": "Test genome (yeast subset)"
+      }
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "id": "fastp",
+  "version": "0.1.0",
+  "execution": {
+    "class": "batch",
+    "module": { "process": "FASTP", "file": "main.nf" }
+  },
+  "inputs": [
+    { "name": "reads", "type": { "format": "fastq", "paired": true }, "cardinality": "per_sample" }
+  ],
+  "outputs": [
+    { "name": "reads", "type": { "format": "fastq", "paired": true }, "cardinality": "per_sample" },
+    { "name": "json", "type": { "format": "qc_report" }, "cardinality": "per_sample" },
+    { "name": "html", "type": { "format": "html_report" }, "cardinality": "per_sample" }
+  ],
+  "params": [
+    {
+      "name": "length_required",
+      "label": "Minimum read length",
+      "help": "Reads shorter than this after trimming are discarded, with their mate. 15 suits most RNA-seq; raise it (e.g. 36) for long reads if many short fragments remain.",
+      "type": "integer",
+      "default": 15,
+      "min": 1,
+      "max": 500,
+      "arg": "--length_required"
+    },
+    {
+      "name": "qualified_quality_phred",
+      "label": "Minimum base quality",
+      "help": "A base below this Phred score counts as low quality; reads with more than 40% low-quality bases are discarded. 15 means 97% base-call accuracy.",
+      "type": "integer",
+      "default": 15,
+      "min": 0,
+      "max": 40,
+      "arg": "--qualified_quality_phred"
+    },
+    {
+      "name": "trim_poly_g",
+      "label": "Trim poly-G tails",
+      "help": "Remove runs of G at read ends, an artefact of two-colour sequencers (NovaSeq, NextSeq). fastp turns this on by itself when it recognises those instruments.",
+      "type": "boolean",
+      "default": false,
+      "arg": "--trim_poly_g"
+    }
+  ]
+}

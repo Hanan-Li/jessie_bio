@@ -182,15 +182,16 @@ mod tests {
         assert_eq!(
             report,
             SyncReport {
-                published: 4,
+                published: 9,
                 unchanged: 0
             }
         );
-        assert_eq!(count(&pool, "SELECT count(*) FROM node_specs").await, 4);
+        assert_eq!(count(&pool, "SELECT count(*) FROM node_specs").await, 9);
         assert_eq!(
             count(&pool, "SELECT count(*) FROM blobs").await,
-            2,
-            "the FastQC and MultiQC modules, each shared by its 0.1.0 and 0.2.0"
+            5,
+            "FastQC (shared by 0.1.0 and 0.2.0), MultiQC (shared by its three \
+             versions), fastp and the two Salmon modules; the Reference step has none"
         );
     }
 
@@ -203,10 +204,10 @@ mod tests {
             report,
             SyncReport {
                 published: 0,
-                unchanged: 4
+                unchanged: 9
             }
         );
-        assert_eq!(count(&pool, "SELECT count(*) FROM blobs").await, 2);
+        assert_eq!(count(&pool, "SELECT count(*) FROM blobs").await, 5);
     }
 
     /// Two replicas starting together. The first is mid-sync (its
@@ -229,7 +230,7 @@ mod tests {
         };
         let mut first = pool.begin().await.unwrap();
         let report = sync_in(&mut first, library(), SHA).await.unwrap();
-        assert_eq!(report.published, 4);
+        assert_eq!(report.published, 9);
 
         // `tokio::spawn` runs the second sync as its own task, so it can
         // block in Postgres while this test carries on. The task must own
@@ -261,7 +262,7 @@ mod tests {
             report,
             SyncReport {
                 published: 0,
-                unchanged: 4
+                unchanged: 9
             }
         );
     }
@@ -283,7 +284,7 @@ mod tests {
         );
         assert_eq!(
             count(&pool, "SELECT count(*) FROM blobs").await,
-            2,
+            5,
             "the edited module's blob was rolled back"
         );
     }
