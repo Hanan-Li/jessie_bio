@@ -29,7 +29,7 @@ use api::agents::{self, NewComputeEnv};
 use api::files::FileStore;
 use api::links::LinkKey;
 use api::users::dev_token_digest;
-use api::{AppState, MIGRATOR, app, node_library, run_reaper};
+use api::{AppState, MIGRATOR, app, node_library, run_reaper, templates};
 use clap::{Parser, Subcommand};
 use compiler::library::load_library;
 use protocol::digest::HashAlgorithm;
@@ -51,6 +51,9 @@ struct Args {
     /// The node library directory.
     #[arg(long, env = "JESSIE_NODES", default_value = "nodes")]
     nodes: PathBuf,
+    /// The pipeline templates directory (docs/design/quantification.md §7).
+    #[arg(long, env = "JESSIE_TEMPLATES", default_value = "templates")]
+    templates: PathBuf,
     /// The development token, which opens the UI endpoints. Without it,
     /// only agents can use the API. Prefer the environment variable: a
     /// flag shows up in `ps` for every user on the machine.
@@ -146,6 +149,9 @@ async fn main() -> anyhow::Result<()> {
         report.published, report.unchanged
     );
     let registry = node_library::load_registry(&pool).await?;
+    let templates = templates::load_templates(&args.templates, &registry)
+        .with_context(|| format!("loading templates from {}", args.templates.display()))?;
+    println!("templates: {}", templates.len());
 
     let dev_token = match args.dev_token.as_deref().map(str::trim) {
         None | Some("") => {
@@ -182,6 +188,7 @@ async fn main() -> anyhow::Result<()> {
         dev_token,
         files,
         link_key,
+        templates: Arc::new(templates),
     };
     axum::serve(listener, app(state))
         .with_graceful_shutdown(shutdown_signal())

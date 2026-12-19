@@ -84,8 +84,12 @@ export function hint(param: SpecParam): string | null {
 }
 
 /** A value as a field shows it: `true` as "Yes", "" as "(empty)". */
-export function valueInWords(value: ParamValue): string {
+export function valueInWords(value: ParamValue, param?: SpecParam): string {
   if (typeof value === "boolean") return value ? "Yes" : "No";
+  // A choice's label, where the spec gives one ("Human (GRCh38, …)").
+  if (param?.type === "choice" && typeof value === "string" && param.labels[value]) {
+    return param.labels[value];
+  }
   if (value === "") return "(empty)";
   return String(value);
 }

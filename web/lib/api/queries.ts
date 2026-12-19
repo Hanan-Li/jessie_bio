@@ -21,6 +21,7 @@ import type {
   RunList,
   RunState,
   RunView,
+  TemplateList,
 } from "./types";
 
 export const queryKeys = {
@@ -28,6 +29,7 @@ export const queryKeys = {
   pipeline: (id: string) => ["pipelines", id] as const,
   pipelineVersion: (id: string) => ["pipeline-versions", id] as const,
   nodeSpecs: ["node-specs"] as const,
+  templates: ["templates"] as const,
   datasets: ["datasets"] as const,
   dataset: (id: string) => ["datasets", id] as const,
   computeEnvs: ["compute-envs"] as const,
@@ -69,6 +71,15 @@ export function useNodeSpecs() {
   return useQuery({
     queryKey: queryKeys.nodeSpecs,
     queryFn: () => api<NodeSpecList>("/api/node-specs"),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Pipelines to start from. Like the library, they only change when the API restarts. */
+export function useTemplates() {
+  return useQuery({
+    queryKey: queryKeys.templates,
+    queryFn: () => api<TemplateList>("/api/templates"),
     staleTime: 5 * 60_000,
   });
 }

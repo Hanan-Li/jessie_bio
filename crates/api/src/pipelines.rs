@@ -146,12 +146,12 @@ pub(crate) fn run_inputs(plan: &ExecutionPlan) -> BTreeMap<String, JobInput> {
 /// It is never a reason to refuse a save (UX §7 D1): positions for nodes
 /// that aren't on the canvas are dropped, and nodes without one are placed
 /// by the UI.
-type Layout = BTreeMap<String, Position>;
+pub(crate) type Layout = BTreeMap<String, Position>;
 
 /// React Flow's coordinates: pixels from the canvas origin, fractions
 /// allowed.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
-struct Position {
+pub(crate) struct Position {
     x: f64,
     y: f64,
 }

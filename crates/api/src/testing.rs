@@ -46,6 +46,7 @@ pub fn bare_state(pool: &PgPool) -> AppState {
         dev_token: None,
         files: test_files(),
         link_key: LinkKey::from_secret("link key for tests"),
+        templates: Arc::new(Vec::new()),
     }
 }
 
@@ -69,12 +70,19 @@ pub async fn ui_state_with(pool: &PgPool, extra: Vec<LibraryNode>) -> AppState {
         load_library(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nodes")).unwrap();
     nodes.extend(extra);
     node_library::sync(pool, nodes, SHA).await.unwrap();
+    let registry = node_library::load_registry(pool).await.unwrap();
+    let templates = crate::templates::load_templates(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates"),
+        &registry,
+    )
+    .unwrap();
     AppState {
         pool: pool.clone(),
-        registry: Arc::new(node_library::load_registry(pool).await.unwrap()),
+        registry: Arc::new(registry),
         dev_token: Some(dev_token_digest(DEV_TOKEN)),
         files: test_files(),
         link_key: LinkKey::from_secret("link key for tests"),
+        templates: Arc::new(templates),
     }
 }
 

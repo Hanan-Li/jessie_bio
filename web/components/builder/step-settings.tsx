@@ -155,7 +155,7 @@ function Field({
       </p>
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
-          {[rules, `Default: ${valueInWords(param.default)}`].filter(Boolean).join(" · ")}
+          {[rules, `Default: ${valueInWords(param.default, param)}`].filter(Boolean).join(" · ")}
           {param.arg && <span className="font-mono"> · {param.arg}</span>}
         </span>
         {changed && (
