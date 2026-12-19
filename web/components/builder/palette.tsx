@@ -112,7 +112,7 @@ export function Palette({ specs }: { specs: NodeSpec[] }) {
               {spec.inputs.map((port) => (
                 <TypeChip key={`i-${port.name}`} port={port} />
               ))}
-              <span aria-hidden>→</span>
+              {spec.inputs.length > 0 && <span aria-hidden>→</span>}
               {spec.outputs.map((port) => (
                 <TypeChip key={`o-${port.name}`} port={port} />
               ))}
@@ -120,6 +120,11 @@ export function Palette({ specs }: { specs: NodeSpec[] }) {
             {spec.class === "analysis" && (
               <p className="mt-1.5 text-[11px] text-muted-foreground">
                 Can be drawn and saved, but not run yet.
+              </p>
+            )}
+            {spec.class === "reference" && (
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                Reference files, downloaded once when a run starts.
               </p>
             )}
           </li>

@@ -114,7 +114,62 @@ export const multiqc2: NodeSpec = {
   ],
 };
 
+/** MultiQC 0.3.0: its files input gathers every edge wired to it. */
+export const multiqc3: NodeSpec = {
+  ...multiqc,
+  version: "0.3.0",
+  inputs: [{ ...multiqc.inputs[0], many: true }],
+};
+
+/** FastQC 0.1.0 as above, with its zip also connecting to MultiQC 0.3.0. */
+const fastqcToBoth: NodeSpec = {
+  ...fastqc,
+  outputs: fastqc.outputs.map((port) =>
+    port.name === "zip"
+      ? {
+          ...port,
+          connects_to: [
+            ...port.connects_to,
+            { spec: "multiqc", version: "0.3.0", port: "multiqc_files" },
+          ],
+        }
+      : port,
+  ),
+};
+
+/** The Reference step: no inputs, files chosen by its one setting. */
+export const referenceGenome: NodeSpec = {
+  id: "reference_genome",
+  version: "0.1.0",
+  class: "reference",
+  inputs: [],
+  outputs: [
+    {
+      name: "transcriptome",
+      type: { format: "transcriptome" },
+      cardinality: "per_dataset",
+      many: false,
+      connects_to: [],
+    },
+  ],
+  params: [
+    {
+      name: "genome",
+      label: "Genome",
+      help: "Which reference to use.",
+      arg: null,
+      type: "choice",
+      default: "test_yeast",
+      choices: ["ensembl_grch38_116", "test_yeast"],
+      labels: { ensembl_grch38_116: "Human (GRCh38, Ensembl 116)", test_yeast: "Test (yeast)" },
+    },
+  ],
+};
+
 export const library = [fastqc, multiqc];
+
+/** A library with MultiQC 0.3.0 next to 0.1.0. */
+export const manyLibrary = [fastqcToBoth, multiqc, multiqc3];
 
 /** The compiler's test canvas: FastQC, then MultiQC over its reports. */
 export const qcCanvas: Canvas = {
