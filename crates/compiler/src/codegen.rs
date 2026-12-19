@@ -483,6 +483,16 @@ mod tests {
     }
 
     #[test]
+    fn a_reference_output_is_read_from_its_manifest() {
+        let plan = crate::execution_plan::testing::reference_plan();
+        let registry = crate::execution_plan::testing::reference_registry();
+
+        let project = plan.nextflow_project(JobId(0), &registry).unwrap();
+
+        assert_matches_expected(&project, "reference_input");
+    }
+
+    #[test]
     fn segment_reading_an_earlier_jobs_output() {
         // b1 → a1 → b2: job 2 reads a1's output from its manifest, and has
         // one unconnected input the run supplies.

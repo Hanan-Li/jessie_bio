@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use compiler::library::load_library;
+use compiler::library::{LibraryNode, load_library};
 use compiler::spec::SpecRegistry;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -60,7 +60,14 @@ pub fn test_files() -> FileStore {
 /// State as the server builds it: the repo's node library published and
 /// read back, and [`DEV_TOKEN`] accepted.
 pub async fn ui_state(pool: &PgPool) -> AppState {
-    let nodes = load_library(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nodes")).unwrap();
+    ui_state_with(pool, Vec::new()).await
+}
+
+/// [`ui_state`], with made-up nodes published beside the repo's library.
+pub async fn ui_state_with(pool: &PgPool, extra: Vec<LibraryNode>) -> AppState {
+    let mut nodes =
+        load_library(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nodes")).unwrap();
+    nodes.extend(extra);
     node_library::sync(pool, nodes, SHA).await.unwrap();
     AppState {
         pool: pool.clone(),

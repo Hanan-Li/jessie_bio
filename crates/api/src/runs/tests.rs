@@ -623,3 +623,98 @@ async fn a_run_without_a_pipeline_is_listed_too(pool: PgPool) {
     assert_eq!(run["datasets"], json!([]));
     assert_eq!(run["steps"]["total"], 2);
 }
+
+/// A Reference step with one genome, and a step that indexes its
+/// transcriptome, published beside the repo's library.
+fn reference_nodes() -> Vec<compiler::library::LibraryNode> {
+    let file = |name: &str| {
+        json!({ "url": format!("https://example.org/{name}"),
+                "digest": format!("sha256:{}", "ab".repeat(32)), "size": 3 })
+    };
+    let reference = json!({
+        "id": "genome_ref", "version": "0.1.0",
+        "execution": { "class": "reference", "genomes": {
+            "test": { "label": "Test genome", "files": {
+                "transcriptome": file("test.fa"), "annotation": file("test.gtf") } } } },
+        "inputs": [],
+        "outputs": [
+            { "name": "transcriptome", "type": { "format": "transcriptome" }, "cardinality": "per_dataset" },
+            { "name": "annotation", "type": { "format": "annotation" }, "cardinality": "per_dataset" },
+        ],
+        "params": [{ "name": "genome", "label": "Genome", "help": "Which genome.",
+            "type": "choice", "default": "test", "choices": ["test"],
+            "labels": { "test": "Test genome (yeast)" } }],
+    });
+    let index = json!({
+        "id": "index", "version": "0.1.0",
+        "execution": { "class": "batch", "module": { "process": "INDEX", "file": "main.nf" } },
+        "inputs": [{ "name": "transcriptome", "type": { "format": "transcriptome" }, "cardinality": "per_dataset" }],
+        "outputs": [{ "name": "index", "type": { "format": "salmon_index" }, "cardinality": "per_dataset" }],
+    });
+    vec![
+        compiler::library::LibraryNode {
+            spec: serde_json::from_value(reference).unwrap(),
+            dir: "genome_ref/0.1.0".into(),
+            module_source: None,
+        },
+        compiler::library::LibraryNode {
+            spec: serde_json::from_value(index).unwrap(),
+            dir: "index/0.1.0".into(),
+            module_source: Some("process INDEX {\n    container \"x@sha256:00\"\n}\n".to_string()),
+        },
+    ]
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_reference_steps_files_are_downloads_in_the_lease(pool: PgPool) {
+    let state = ui_state_with(&pool, reference_nodes()).await;
+    let agent = setup(&pool).await;
+    let version = save_pipeline(
+        &state,
+        json!({
+            "nodes": [
+                { "id": "ref_1", "spec": "genome_ref", "version": "0.1.0" },
+                { "id": "index_1", "spec": "index", "version": "0.1.0" },
+            ],
+            "edges": [{ "from": { "node": "ref_1", "port": "transcriptome" },
+                        "to": { "node": "index_1", "port": "transcriptome" } }],
+        }),
+    )
+    .await;
+
+    // The pipeline asks for no dataset: the reference isn't a run input
+    // anyone has to supply.
+    let reply = call(
+        &state,
+        "GET",
+        &format!("/api/pipeline-versions/{version}"),
+        Some(DEV_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(reply.json()["run_inputs"], json!([]), "{:?}", reply.json());
+
+    let reply = launch_run(
+        &state,
+        json!({ "pipeline_version_id": version, "compute_env": ENV, "inputs": {} }),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.json());
+
+    // Any agent may take it (nothing pins it), and its lease carries the
+    // file's URL and digest for the agent to download and check.
+    let lease = queue::acquire(&pool, &agent.agent, "0.1.0")
+        .await
+        .unwrap()
+        .expect("the job is queued");
+    let input = &lease.inputs["ref_1__transcriptome"];
+    assert_eq!(input.files.len(), 1);
+    assert_eq!(input.files[0].uri, "https://example.org/test.fa");
+    assert_eq!(input.files[0].sample, None);
+    assert_eq!(input.files[0].digest.hex(), "ab".repeat(32));
+    let pinned: Option<Uuid> = sqlx::query_scalar("SELECT pinned_agent FROM jobs")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(pinned, None);
+}

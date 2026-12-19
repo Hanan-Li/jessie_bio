@@ -11,8 +11,12 @@
 
 use petgraph::stable_graph::{NodeIndex, StableDiGraph};
 
+use std::collections::BTreeMap;
+
+use protocol::job::data_name;
+
 use crate::params::ParamValue;
-use crate::spec::NodeSpec;
+use crate::spec::{Execution, NodeSpec, RemoteFile};
 use crate::types::Cardinality;
 
 #[derive(Debug, Clone)]
@@ -33,6 +37,38 @@ impl PipelineGraph {
     /// run any petgraph query but never add or remove nodes or edges.
     pub fn graph(&self) -> &StableDiGraph<GraphNode, GraphEdge> {
         &self.graph
+    }
+
+    /// The file behind each Reference step's output, for the genome the
+    /// step's `genome` setting picks, keyed by data name
+    /// (`reference_1__transcriptome`): what the API hands the agent to
+    /// download (docs/design/quantification.md §2). Every output is listed,
+    /// connected or not; callers look up the run inputs they need.
+    pub fn reference_files(&self) -> BTreeMap<String, RemoteFile> {
+        let mut files = BTreeMap::new();
+        for node in self.graph.node_weights() {
+            let Execution::Reference { genomes } = &node.spec.execution else {
+                continue;
+            };
+            // The loader guarantees one choice parameter, `genome`, whose
+            // values are exactly the genomes, and a file per output;
+            // validation checked the canvas's value against the choices.
+            let Some(ParamValue::Text(genome)) = node
+                .params
+                .iter()
+                .find(|setting| setting.name == "genome")
+                .map(|setting| &setting.value)
+            else {
+                continue;
+            };
+            let Some(entry) = genomes.get(genome) else {
+                continue;
+            };
+            for (port, file) in &entry.files {
+                files.insert(data_name(&node.id, port), file.clone());
+            }
+        }
+        files
     }
 
     /// Find a node's graph index by its canvas id.

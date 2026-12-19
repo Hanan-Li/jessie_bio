@@ -14,11 +14,13 @@
 //! The library is small and only changes at startup, so there is nothing
 //! to cache yet.
 
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use compiler::params::{ParamKind, ParamSpec};
-use compiler::spec::{NodeSpec, PortSpec, SpecRegistry};
+use compiler::spec::{Execution, NodeSpec, PortSpec, SpecRegistry};
 use compiler::types::can_connect;
 use protocol::types::{Cardinality, SemanticType};
 use serde::Serialize;
@@ -66,7 +68,9 @@ struct ParamView {
     label: String,
     help: String,
     /// The tool's flag, e.g. `--title`, for people who know the tool.
-    arg: String,
+    /// Absent for a setting that isn't passed to a tool (a Reference
+    /// step's genome).
+    arg: Option<String>,
     #[serde(flatten)]
     kind: ParamKindView,
 }
@@ -93,6 +97,9 @@ enum ParamKindView {
     Choice {
         default: String,
         choices: Vec<String>,
+        /// What to show for a value, where it isn't the value itself
+        /// (`ensembl_grch38_113` → "Human GRCh38 (Ensembl 113)").
+        labels: BTreeMap<String, String>,
     },
     Text {
         default: String,
@@ -103,12 +110,15 @@ enum ParamKindView {
 }
 
 /// Analysis steps can be drawn and saved, but not launched yet (no agent
-/// runs them), so the UI can say so early.
+/// runs them), so the UI can say so early. A reference step has no inputs
+/// and runs nowhere: its outputs are files from a curated genome list
+/// (docs/design/quantification.md §2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 enum SpecClass {
     Batch,
     Analysis,
+    Reference,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -173,10 +183,10 @@ fn palette(registry: &SpecRegistry) -> SpecList {
         .map(|spec| SpecView {
             id: spec.id.clone(),
             version: spec.version.clone(),
-            class: if spec.is_analysis() {
-                SpecClass::Analysis
-            } else {
-                SpecClass::Batch
+            class: match spec.execution {
+                Execution::Batch { .. } => SpecClass::Batch,
+                Execution::Analysis { .. } => SpecClass::Analysis,
+                Execution::Reference { .. } => SpecClass::Reference,
             },
             inputs: spec.inputs.iter().map(port_view).collect(),
             outputs: spec
@@ -208,7 +218,15 @@ fn param_view(param: &ParamSpec) -> ParamView {
         ParamKind::Integer { default, min, max } => ParamKindView::Integer { default, min, max },
         ParamKind::Number { default, min, max } => ParamKindView::Number { default, min, max },
         ParamKind::Boolean { default } => ParamKindView::Boolean { default },
-        ParamKind::Choice { default, choices } => ParamKindView::Choice { default, choices },
+        ParamKind::Choice {
+            default,
+            choices,
+            labels,
+        } => ParamKindView::Choice {
+            default,
+            choices,
+            labels,
+        },
         ParamKind::Text {
             default,
             max_length,

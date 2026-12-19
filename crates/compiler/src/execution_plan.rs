@@ -90,6 +90,10 @@ impl ExecutionPlan {
     pub fn build(pipeline: PipelineGraph) -> ExecutionPlan {
         let graph = pipeline.graph();
         let is_analysis = |node: NodeIndex| graph[node].spec.is_analysis();
+        // Reference steps are on the canvas but run nowhere: their outputs
+        // are downloads that reach consumers as run inputs
+        // (docs/design/quantification.md §2). They join no job.
+        let is_reference = |node: NodeIndex| graph[node].spec.is_reference();
 
         let node_order =
             toposort(graph, None).expect("a PipelineGraph has no cycles: validation rejects them");
@@ -111,6 +115,9 @@ impl ExecutionPlan {
         let mut groups = UnionFind::<usize>::new(graph.node_bound());
         for edge in graph.edge_references() {
             let (from, to) = (edge.source(), edge.target());
+            if is_reference(from) {
+                continue;
+            }
             if !is_analysis(from) && !is_analysis(to) && depth[&from] == depth[&to] {
                 groups.union(from.index(), to.index());
             }
@@ -122,7 +129,7 @@ impl ExecutionPlan {
         let mut job_nodes: Vec<Vec<NodeIndex>> = Vec::new();
         let mut job_of_node: BTreeMap<NodeIndex, usize> = BTreeMap::new();
         let mut job_of_group: BTreeMap<usize, usize> = BTreeMap::new();
-        for &node in &node_order {
+        for &node in node_order.iter().filter(|&&node| !is_reference(node)) {
             let job = if is_analysis(node) {
                 job_nodes.push(Vec::new());
                 job_nodes.len() - 1
@@ -142,6 +149,9 @@ impl ExecutionPlan {
         let mut job_graph: DiGraph<(), ()> = DiGraph::new();
         let job_indices: Vec<_> = job_nodes.iter().map(|_| job_graph.add_node(())).collect();
         for edge in graph.edge_references() {
+            if is_reference(edge.source()) {
+                continue; // no job to wait for
+            }
             let from_job = job_of_node[&edge.source()];
             let to_job = job_of_node[&edge.target()];
             if from_job != to_job {
@@ -191,6 +201,7 @@ impl ExecutionPlan {
     }
 
     /// The job that runs `node`. Every node is in exactly one job.
+    /// Panics for a Reference step, which is in no job.
     pub fn job_of(&self, node: NodeIndex) -> JobId {
         let position = self
             .jobs
@@ -308,6 +319,66 @@ pub(crate) mod testing {
         registry
     }
 
+    /// A Reference step (`genome_ref`, two genomes, a transcriptome and an
+    /// annotation out) and a batch step that indexes a transcriptome
+    /// (`index`, per-dataset in and out), for reference tests.
+    pub(crate) fn reference_spec_json() -> serde_json::Value {
+        let file = |name: &str| {
+            json!({
+                "url": format!("https://example.org/{name}"),
+                "digest": format!("sha256:{}", "ab".repeat(32)),
+                "size": 3,
+            })
+        };
+        json!({
+            "id": "genome_ref", "version": "0.1.0",
+            "execution": { "class": "reference", "genomes": {
+                "human": { "label": "Human GRCh38", "files": {
+                    "transcriptome": file("human.fa.gz"), "annotation": file("human.gtf.gz") } },
+                "test": { "label": "Test genome", "files": {
+                    "transcriptome": file("test.fa"), "annotation": file("test.gtf") } },
+            } },
+            "inputs": [],
+            "outputs": [
+                { "name": "transcriptome", "type": { "format": "transcriptome" }, "cardinality": "per_dataset" },
+                { "name": "annotation", "type": { "format": "annotation" }, "cardinality": "per_dataset" },
+            ],
+            "params": [{ "name": "genome", "label": "Genome", "help": "Which genome to use.",
+                "type": "choice", "default": "test", "choices": ["test", "human"],
+                "labels": { "human": "Human GRCh38 (Ensembl 113)", "test": "Test genome (yeast)" } }],
+        })
+    }
+
+    pub(crate) fn reference_registry() -> SpecRegistry {
+        let index: NodeSpec = serde_json::from_value(json!({
+            "id": "index", "version": "0.1.0",
+            "execution": { "class": "batch", "module": { "process": "INDEX", "file": "main.nf" } },
+            "inputs": [{ "name": "transcriptome", "type": { "format": "transcriptome" }, "cardinality": "per_dataset" }],
+            "outputs": [{ "name": "index", "type": { "format": "salmon_index" }, "cardinality": "per_dataset" }],
+        }))
+        .unwrap();
+        let reference: NodeSpec = serde_json::from_value(reference_spec_json()).unwrap();
+        let mut registry = SpecRegistry::new(vec![reference, index]);
+        registry.add_module_source("index", "0.1.0", "process INDEX {\n}\n");
+        registry
+    }
+
+    /// A Reference step feeding an index step.
+    pub(crate) fn reference_plan() -> ExecutionPlan {
+        let canvas = serde_json::json!({
+            "nodes": [
+                { "id": "ref_1", "spec": "genome_ref", "version": "0.1.0", "params": { "genome": "human" } },
+                { "id": "index_1", "spec": "index", "version": "0.1.0" },
+            ],
+            "edges": [{ "from": { "node": "ref_1", "port": "transcriptome" },
+                        "to": { "node": "index_1", "port": "transcriptome" } }],
+        });
+        let registry = reference_registry();
+        let pipeline =
+            validate(&Canvas::from_json(&canvas.to_string()).unwrap(), &registry).unwrap();
+        ExecutionPlan::build(pipeline)
+    }
+
     /// Build a plan from node names and edges. Names starting with `a` are
     /// analysis nodes; all others are batch. Edges go `out` → the first
     /// free input of the target.
@@ -377,9 +448,20 @@ mod tests {
                 );
             }
         }
-        assert_eq!(job_of.len(), graph.node_count(), "every node is in a job");
+        let runnable = graph
+            .node_indices()
+            .filter(|&node| !graph[node].spec.is_reference())
+            .count();
+        assert_eq!(
+            job_of.len(),
+            runnable,
+            "every node but references is in a job"
+        );
 
         for edge in graph.edge_references() {
+            if graph[edge.source()].spec.is_reference() {
+                continue; // a download, not a job's output
+            }
             let (from, to) = (job_of[&edge.source()], job_of[&edge.target()]);
             if from == to {
                 assert!(
@@ -476,5 +558,30 @@ mod tests {
 
         assert_plan_invariants(&plan);
         assert_eq!(plan.jobs().len(), 1);
+    }
+
+    #[test]
+    fn a_reference_step_joins_no_job() {
+        let plan = super::testing::reference_plan();
+        assert_plan_invariants(&plan);
+        assert_eq!(job_ids(&plan), vec![vec!["index_1"]]);
+        assert!(plan.jobs()[0].depends_on.is_empty());
+    }
+
+    #[test]
+    fn a_reference_step_resolves_to_its_chosen_genomes_files() {
+        let plan = super::testing::reference_plan();
+        let files = plan.pipeline().reference_files();
+        let urls: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(name, file)| (name.as_str(), file.url.as_str()))
+            .collect();
+        assert_eq!(
+            urls,
+            vec![
+                ("ref_1__annotation", "https://example.org/human.gtf.gz"),
+                ("ref_1__transcriptome", "https://example.org/human.fa.gz"),
+            ]
+        );
     }
 }

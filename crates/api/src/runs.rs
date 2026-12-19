@@ -23,6 +23,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use compiler::canvas::Canvas;
 use compiler::execution_plan::{ExecutionPlan, JobId, JobKind as PlanJobKind};
+use compiler::spec::RemoteFile;
 use protocol::blob::BlobRef;
 use protocol::digest::{Digest, HashAlgorithm};
 use protocol::job::JobInput;
@@ -268,6 +269,9 @@ async fn launch(
 
     // 6. Each job runs where its datasets are (outputs and inputs stay on
     //    agents' disks in P0c, docs/design/protocol.md §5): its `pinned_agent`.
+    //    Reference files are downloads any agent can fetch
+    //    (docs/design/quantification.md §2), so they pin nothing.
+    let references = plan.pipeline().reference_files();
     let mut jobs_inputs = Vec::new();
     for (index, interface) in interfaces.iter().enumerate() {
         let mut inputs = BTreeMap::new();
@@ -276,6 +280,8 @@ async fn launch(
             if let Some((files, agent)) = resolved.get(&input.name) {
                 inputs.insert(input.name.clone(), files.clone());
                 agents.insert(*agent);
+            } else if let Some(file) = references.get(&input.name) {
+                inputs.insert(input.name.clone(), reference_input(file));
             }
         }
         if agents.len() > 1 {
@@ -343,6 +349,21 @@ async fn launch(
     tx.commit().await?;
 
     Ok((StatusCode::CREATED, Json(Launched { run_id })))
+}
+
+/// A Reference step's file as a job input: one file for the dataset, at
+/// its `https://` URL, which the agent downloads and checks against the
+/// digest.
+fn reference_input(file: &RemoteFile) -> ResolvedInput {
+    ResolvedInput {
+        cardinality: Cardinality::PerDataset,
+        files: vec![InputFile {
+            sample: None,
+            uri: file.url.clone(),
+            digest: file.digest.clone(),
+            size: file.size,
+        }],
+    }
 }
 
 async fn load_dataset(state: &AppState, dataset_id: Uuid) -> Result<Option<Dataset>, ApiError> {

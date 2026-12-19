@@ -131,9 +131,13 @@ fn invalid_pipeline(errors: &[ValidationError]) -> ApiError {
 /// request's datasets against these, and the builder and launch dialog
 /// show them, so both come from this one function.
 pub(crate) fn run_inputs(plan: &ExecutionPlan) -> BTreeMap<String, JobInput> {
+    // A Reference step's outputs come from its genome list, not from a
+    // dataset (docs/design/quantification.md §2), so they aren't asked for.
+    let references = plan.pipeline().reference_files();
     (0..plan.jobs().len())
         .flat_map(|index| plan.interface(JobId(index)).inputs)
         .filter(|input| matches!(input.source, InputSource::Run { .. }))
+        .filter(|input| !references.contains_key(&input.name))
         .map(|input| (input.name.clone(), input))
         .collect()
 }

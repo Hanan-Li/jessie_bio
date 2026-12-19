@@ -55,12 +55,31 @@ impl ExecutionPlan {
                 }
                 for edge in feeding {
                     let upstream = edge.source();
+                    let upstream_node = &graph[upstream];
+                    let from_port = &edge.weight().from_port;
+                    // A Reference step's output comes from the run, like a
+                    // dataset: the API resolves it to files at launch.
+                    if upstream_node.spec.is_reference() {
+                        let produced = upstream_node
+                            .spec
+                            .output(from_port)
+                            .expect("validation checked every edge's ports exist");
+                        let input = JobInput {
+                            name: data_name(&upstream_node.id, from_port),
+                            cardinality: produced.cardinality,
+                            ty: produced.ty.clone(),
+                            source: InputSource::Run {
+                                node: upstream_node.id.clone(),
+                                port: from_port.clone(),
+                            },
+                        };
+                        inputs.insert(input.name.clone(), input);
+                        continue;
+                    }
                     let upstream_job = self.job_of(upstream);
                     if upstream_job == job {
                         continue; // wired inside the job
                     }
-                    let upstream_node = &graph[upstream];
-                    let from_port = &edge.weight().from_port;
                     let produced = upstream_node
                         .spec
                         .output(from_port)
@@ -241,5 +260,23 @@ mod tests {
 
         assert_eq!(names_of_inputs(&interface), vec!["qc__zip"]);
         assert_eq!(interface.inputs[0].cardinality, Cardinality::PerSample);
+    }
+
+    #[test]
+    fn a_reference_output_is_a_run_input_named_after_the_reference_step() {
+        let plan = crate::execution_plan::testing::reference_plan();
+        let interface = plan.interface(JobId(0));
+        assert_eq!(interface.inputs.len(), 1);
+        let input = &interface.inputs[0];
+        assert_eq!(input.name, "ref_1__transcriptome");
+        assert_eq!(input.cardinality, Cardinality::PerDataset);
+        assert_eq!(input.ty, SemanticType::Transcriptome);
+        assert_eq!(
+            input.source,
+            InputSource::Run {
+                node: "ref_1".to_string(),
+                port: "transcriptome".to_string(),
+            }
+        );
     }
 }
