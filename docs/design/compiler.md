@@ -8,7 +8,7 @@ Part of the design; the overview, and the rules every part follows, are in [`doc
 
 Every node port carries a **semantic type**, not "file":
 
-- Format + qualifiers: `FASTQ(paired)`, `BAM(sorted, indexed)`, `VCF`, `QcReport` (raw per-tool QC output that MultiQC aggregates), `HtmlReport` (a tool's standalone HTML report), `CountMatrix`, `SampleSheet`, `Genome`, `ReportArtifact`.
+- Format + qualifiers: `FASTQ(paired)`, `BAM(sorted, indexed)`, `VCF`, `QcReport` (raw per-tool QC output that MultiQC aggregates), `HtmlReport` (a tool's standalone HTML report), `CountMatrix`, `SampleSheet`, `Genome` (a genome FASTA), `Transcriptome` (a transcript FASTA), `Annotation` (GTF), `SalmonIndex` and `SalmonQuant` (directories), `ReportArtifact`.
 - **Cardinality:** `per-sample` vs `per-dataset`. This encodes Nextflow's scatter/gather without exposing channel operators: a per-sample → per-dataset edge is a gather (compiler emits `.collect()`), e.g. MultiQC collecting all samples' QC.
 
 Consequences:

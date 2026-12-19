@@ -805,6 +805,22 @@ export interface components {
         }
       | {
           /** @enum {string} */
+          format: "transcriptome";
+        }
+      | {
+          /** @enum {string} */
+          format: "annotation";
+        }
+      | {
+          /** @enum {string} */
+          format: "salmon_index";
+        }
+      | {
+          /** @enum {string} */
+          format: "salmon_quant";
+        }
+      | {
+          /** @enum {string} */
           format: "html_report";
         }
       | {
@@ -886,6 +902,11 @@ export interface components {
         };
     SpecPort: {
       cardinality: components["schemas"]["Cardinality"];
+      /**
+       * @description An input that takes any number of edges (MultiQC's), not at most
+       *     one (docs/design/quantification.md §4). Always false on outputs.
+       */
+      many: boolean;
       name: string;
       type: components["schemas"]["SemanticType"];
     };

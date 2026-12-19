@@ -2479,6 +2479,7 @@
           },
           {
             "type": "object",
+            "description": "A genome's sequence (FASTA).",
             "required": [
               "format"
             ],
@@ -2487,6 +2488,66 @@
                 "type": "string",
                 "enum": [
                   "genome"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A transcriptome: one sequence per transcript (FASTA), what Salmon\nindexes.",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "transcriptome"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Gene and transcript annotation (GTF).",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "annotation"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A Salmon index: a directory (docs/design/quantification.md §3).",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "salmon_index"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "One sample's Salmon quantification: a directory with `quant.sf`.",
+            "required": [
+              "format"
+            ],
+            "properties": {
+              "format": {
+                "type": "string",
+                "enum": [
+                  "salmon_quant"
                 ]
               }
             }
@@ -2757,12 +2818,17 @@
         "type": "object",
         "required": [
           "cardinality",
+          "many",
           "name",
           "type"
         ],
         "properties": {
           "cardinality": {
             "$ref": "#/components/schemas/Cardinality"
+          },
+          "many": {
+            "type": "boolean",
+            "description": "An input that takes any number of edges (MultiQC's), not at most\none (docs/design/quantification.md §4). Always false on outputs."
           },
           "name": {
             "type": "string"

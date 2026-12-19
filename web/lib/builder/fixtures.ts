@@ -8,13 +8,27 @@ export const fastqc: NodeSpec = {
   id: "fastqc",
   version: "0.1.0",
   class: "batch",
-  inputs: [{ name: "reads", type: { format: "fastq", paired: true }, cardinality: "per_sample" }],
+  inputs: [
+    {
+      name: "reads",
+      type: { format: "fastq", paired: true },
+      cardinality: "per_sample",
+      many: false,
+    },
+  ],
   outputs: [
-    { name: "html", type: { format: "html_report" }, cardinality: "per_sample", connects_to: [] },
+    {
+      name: "html",
+      type: { format: "html_report" },
+      cardinality: "per_sample",
+      many: false,
+      connects_to: [],
+    },
     {
       name: "zip",
       type: { format: "qc_report" },
       cardinality: "per_sample",
+      many: false,
       connects_to: [{ spec: "multiqc", version: "0.1.0", port: "multiqc_files" }],
     },
   ],
@@ -25,12 +39,20 @@ export const multiqc: NodeSpec = {
   id: "multiqc",
   version: "0.1.0",
   class: "batch",
-  inputs: [{ name: "multiqc_files", type: { format: "qc_report" }, cardinality: "per_dataset" }],
+  inputs: [
+    {
+      name: "multiqc_files",
+      type: { format: "qc_report" },
+      cardinality: "per_dataset",
+      many: false,
+    },
+  ],
   outputs: [
     {
       name: "report",
       type: { format: "html_report" },
       cardinality: "per_dataset",
+      many: false,
       connects_to: [],
     },
   ],

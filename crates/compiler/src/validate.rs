@@ -68,7 +68,7 @@ pub enum ValidationError {
         input: SemanticType,
     },
 
-    #[error("input `{node}.{port}` is connected more than once")]
+    #[error("input `{node}.{port}` is connected more than once, or to the same output twice")]
     InputConnectedTwice { node: String, port: String },
 
     #[error("node `{node}` is part of a cycle")]
@@ -119,6 +119,8 @@ pub fn validate(
 
     // (node id, input port) pairs that already have an incoming edge.
     let mut connected_inputs: BTreeSet<(String, String)> = BTreeSet::new();
+    // (node id, input port, producer node, producer port) for `many` inputs.
+    let mut connected_many: BTreeSet<(String, String, String, String)> = BTreeSet::new();
 
     for edge in &canvas.edges {
         let (from, to) = (&edge.from, &edge.to);
@@ -163,7 +165,19 @@ pub fn validate(
             continue;
         }
 
-        if !connected_inputs.insert((to.node.clone(), to.port.clone())) {
+        // A `many` input takes any number of edges, but each producer's
+        // output only once: the same data twice would be counted twice.
+        let first_time = if input.many {
+            connected_many.insert((
+                to.node.clone(),
+                to.port.clone(),
+                from.node.clone(),
+                from.port.clone(),
+            ))
+        } else {
+            connected_inputs.insert((to.node.clone(), to.port.clone()))
+        };
+        if !first_time {
             errors.push(ValidationError::InputConnectedTwice {
                 node: to.node.clone(),
                 port: to.port.clone(),
@@ -251,7 +265,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::execution_plan::testing::params_registry;
+    use crate::execution_plan::testing::{many_registry, params_registry};
     use crate::params::ParamValue;
     use crate::spec::{NodeSpec, test_registry};
 
@@ -487,6 +501,36 @@ mod tests {
             vec![ValidationError::InputConnectedTwice {
                 node: "m".to_string(),
                 port: "multiqc_files".to_string(),
+            }]
+        );
+    }
+
+    fn many_node(id: &str, spec: &str) -> serde_json::Value {
+        json!({ "id": id, "spec": spec, "version": "0.1.0" })
+    }
+
+    #[test]
+    fn a_many_input_accepts_several_edges() {
+        let canvas = canvas(json!({
+            "nodes": [many_node("q1", "qc"), many_node("q2", "qc"), many_node("r", "report")],
+            "edges": [edge("q1", "zip", "r", "files"), edge("q2", "zip", "r", "files")],
+        }));
+        let pipeline = validate(&canvas, &many_registry()).unwrap();
+        assert_eq!(pipeline.graph().edge_count(), 2);
+    }
+
+    #[test]
+    fn a_many_input_refuses_the_same_output_twice() {
+        let canvas = canvas(json!({
+            "nodes": [many_node("q1", "qc"), many_node("r", "report")],
+            "edges": [edge("q1", "zip", "r", "files"), edge("q1", "zip", "r", "files")],
+        }));
+        let errors = validate(&canvas, &many_registry()).unwrap_err();
+        assert_eq!(
+            errors,
+            vec![ValidationError::InputConnectedTwice {
+                node: "r".to_string(),
+                port: "files".to_string(),
             }]
         );
     }

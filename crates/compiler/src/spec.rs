@@ -44,6 +44,17 @@ pub struct PortSpec {
     #[serde(rename = "type")]
     pub ty: SemanticType,
     pub cardinality: Cardinality,
+    /// An input that accepts any number of edges, all gathered into one
+    /// list, like MultiQC collecting every tool's QC
+    /// (docs/design/quantification.md §4). Only on per-dataset inputs.
+    /// Left out of the JSON when false, so older specs hash as before.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub many: bool,
+}
+
+/// For `skip_serializing_if`, which takes a function of `&T`.
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// `PartialEq` but not `Eq`: a parameter can hold an `f64` (see

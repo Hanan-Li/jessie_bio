@@ -21,7 +21,7 @@ use petgraph::stable_graph::NodeIndex;
 use petgraph::visit::EdgeRef;
 use protocol::job::data_name;
 use protocol::manifest::{PATH_COLUMN, SAMPLE_COLUMN};
-use protocol::types::Cardinality;
+use protocol::types::{Cardinality, SemanticType};
 use serde::Serialize;
 
 use crate::execution_plan::{ExecutionPlan, JobId, JobKind};
@@ -122,7 +122,7 @@ impl ExecutionPlan {
             .iter()
             .map(|input| InputView {
                 name: input.name.clone(),
-                lines: manifest_channel(&input.name, input.cardinality),
+                lines: manifest_channel(&input.name, input.cardinality, &input.ty),
             })
             .collect();
 
@@ -134,21 +134,40 @@ impl ExecutionPlan {
             let graph_node = &graph[node];
             let mut args = Vec::new();
             for port in &graph_node.spec.inputs {
-                let feeding_edge = graph
+                // Every edge into this port, in a fixed order (producer id,
+                // then port) so the generated code never depends on the
+                // order edges were drawn. Only a `many` port has more than
+                // one (docs/design/quantification.md §4).
+                let mut feeding: Vec<(&str, &str, String, Wiring)> = graph
                     .edges_directed(node, Incoming)
-                    .find(|edge| edge.weight().to_port == port.name);
-                let lines = match feeding_edge {
-                    // Fed by nothing: a run input, already a channel.
-                    None => vec![data_name(&graph_node.id, &port.name)],
-                    Some(edge) => {
-                        let from_port = &edge.weight().from_port;
+                    .filter(|edge| edge.weight().to_port == port.name)
+                    .map(|edge| {
+                        let producer = graph[edge.source()].id.as_str();
+                        let from_port = edge.weight().from_port.as_str();
                         let source = match alias_of.get(&edge.source()) {
                             // Same job: the upstream process's output.
                             Some(alias) => format!("{alias}.out.{from_port}"),
                             // Earlier job: the channel built from its manifest.
-                            None => data_name(&graph[edge.source()].id, from_port),
+                            None => data_name(producer, from_port),
                         };
-                        wire(source, edge.weight().wiring, &graph_node.id)
+                        (producer, from_port, source, edge.weight().wiring)
+                    })
+                    .collect();
+                // Tuples compare field by field, so this sorts by producer,
+                // then port. `&str` borrows from the graph: no copies.
+                feeding.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+                // Slice patterns: `[]` is empty, `[one]` exactly one item,
+                // `[first, rest @ ..]` one or more with the tail bound to `rest`.
+                let lines = match feeding.as_slice() {
+                    // Fed by nothing: a run input, already a channel.
+                    [] => vec![data_name(&graph_node.id, &port.name)],
+                    [(_, _, source, wiring)] => wire(source.clone(), *wiring, &graph_node.id),
+                    [(_, _, first, _), rest @ ..] => {
+                        let others: Vec<&str> = rest
+                            .iter()
+                            .map(|(_, _, source, _)| source.as_str())
+                            .collect();
+                        mix_and_gather(first, &others, &graph_node.id)
                     }
                 };
                 args.push(ArgView { lines });
@@ -252,7 +271,15 @@ fn groovy_string(text: &str) -> String {
 
 /// Channel expression that reads a manifest back into Nextflow's usual
 /// shape: `[meta, files]` per sample, or one `[meta, files]` for a dataset.
-fn manifest_channel(name: &str, cardinality: Cardinality) -> Vec<String> {
+///
+/// Reads also get `single_end` in their meta, which nf-core modules read to
+/// choose between one file and a pair (docs/design/quantification.md §5).
+/// Other data needs only `id`.
+fn manifest_channel(name: &str, cardinality: Cardinality, ty: &SemanticType) -> Vec<String> {
+    let meta = match ty {
+        SemanticType::Fastq { paired } => format!("[id: sample, single_end: {}]", !paired),
+        _ => "[id: sample]".to_string(),
+    };
     let head = vec![
         format!("channel.fromPath(params.{name})"),
         ".splitCsv(header: true)".to_string(),
@@ -262,7 +289,7 @@ fn manifest_channel(name: &str, cardinality: Cardinality) -> Vec<String> {
             format!(".map {{ row -> tuple(row.{SAMPLE_COLUMN}, file(row.{PATH_COLUMN})) }}"),
             // Rows come one per file; regroup each sample's files, in order.
             ".groupTuple()".to_string(),
-            ".map { sample, files -> tuple([id: sample], files) }".to_string(),
+            format!(".map {{ sample, files -> tuple({meta}, files) }}"),
         ],
         Cardinality::PerDataset => vec![
             format!(".map {{ row -> file(row.{PATH_COLUMN}) }}"),
@@ -271,6 +298,22 @@ fn manifest_channel(name: &str, cardinality: Cardinality) -> Vec<String> {
         ],
     };
     head.into_iter().chain(rest).collect()
+}
+
+/// Several outputs feeding one `many` input (docs/design/quantification.md
+/// §4): mix the channels, keep only the files, and gather them into one
+/// list, as a single gather edge does. Per-sample and per-dataset feeds
+/// both emit `tuple(meta, files)`, so the same `.map` handles either, and
+/// `.collect()` flattens each item's file list into the one list.
+fn mix_and_gather(first: &str, others: &[&str], consumer: &str) -> Vec<String> {
+    let mut lines = vec![first.to_string()];
+    lines.extend(others.iter().map(|source| format!(".mix({source})")));
+    lines.extend([
+        ".map { _meta, files -> files }".to_string(),
+        ".collect()".to_string(),
+        format!(".map {{ files -> tuple([id: '{consumer}'], files) }}"),
+    ]);
+    lines
 }
 
 /// Adapt a channel to the consuming port, per the edge's wiring.
@@ -297,7 +340,9 @@ mod tests {
 
     use super::*;
     use crate::canvas::Canvas;
-    use crate::execution_plan::testing::{generic_registry, job_ids, params_registry, plan};
+    use crate::execution_plan::testing::{
+        generic_registry, job_ids, many_registry, params_registry, plan,
+    };
     use crate::spec::test_registry;
     use crate::validate::validate;
 
@@ -368,6 +413,73 @@ mod tests {
             registry.module_source("fastqc", "0.2.0").unwrap()
         );
         assert!(project.files.contains_key("modules/multiqc/0.2.0/main.nf"));
+    }
+
+    fn many_canvas(nodes: serde_json::Value, edges: &[(&str, &str, &str, &str)]) -> Canvas {
+        let edges: Vec<_> = edges
+            .iter()
+            .map(|(from, from_port, to, to_port)| {
+                serde_json::json!({
+                    "from": { "node": from, "port": from_port },
+                    "to": { "node": to, "port": to_port },
+                })
+            })
+            .collect();
+        Canvas::from_json(&serde_json::json!({ "nodes": nodes, "edges": edges }).to_string())
+            .unwrap()
+    }
+
+    #[test]
+    fn many_input_mixes_its_feeds_in_one_job() {
+        let registry = many_registry();
+        // Edges drawn report-first and out of order: the generated code
+        // must still list the feeds by producer id.
+        let canvas = many_canvas(
+            serde_json::json!([
+                { "id": "summary_1", "spec": "summary", "version": "0.1.0" },
+                { "id": "report_1", "spec": "report", "version": "0.1.0" },
+                { "id": "qc_1", "spec": "qc", "version": "0.1.0" },
+            ]),
+            &[
+                ("summary_1", "table", "report_1", "files"),
+                ("qc_1", "zip", "summary_1", "qc"),
+                ("qc_1", "zip", "report_1", "files"),
+            ],
+        );
+        let plan = ExecutionPlan::build(validate(&canvas, &registry).unwrap());
+        assert_eq!(job_ids(&plan).len(), 1);
+
+        let project = plan.nextflow_project(JobId(0), &registry).unwrap();
+
+        assert_matches_expected(&project, "many_input");
+    }
+
+    #[test]
+    fn many_input_fed_from_earlier_jobs() {
+        let registry = many_registry();
+        // qc_1 → a1 (analysis) → report_1, and qc_1 → report_1: report_1
+        // runs after a1, so both feeds arrive as manifests.
+        let canvas = many_canvas(
+            serde_json::json!([
+                { "id": "qc_1", "spec": "qc", "version": "0.1.0" },
+                { "id": "a1", "spec": "analysis", "version": "0.1.0" },
+                { "id": "report_1", "spec": "report", "version": "0.1.0" },
+            ]),
+            &[
+                ("qc_1", "zip", "a1", "in1"),
+                ("a1", "out", "report_1", "files"),
+                ("qc_1", "zip", "report_1", "files"),
+            ],
+        );
+        let plan = ExecutionPlan::build(validate(&canvas, &registry).unwrap());
+        assert_eq!(
+            job_ids(&plan),
+            vec![vec!["qc_1"], vec!["a1"], vec!["report_1"]]
+        );
+
+        let project = plan.nextflow_project(JobId(2), &registry).unwrap();
+
+        assert_matches_expected(&project, "many_from_earlier_jobs");
     }
 
     #[test]

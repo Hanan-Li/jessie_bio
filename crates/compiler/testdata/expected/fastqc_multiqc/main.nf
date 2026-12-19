@@ -15,7 +15,7 @@ workflow {
         .splitCsv(header: true)
         .map { row -> tuple(row.sample, file(row.path)) }
         .groupTuple()
-        .map { sample, files -> tuple([id: sample], files) }
+        .map { sample, files -> tuple([id: sample, single_end: false], files) }
 
     FASTQC_fastqc_1(
         fastqc_1__reads

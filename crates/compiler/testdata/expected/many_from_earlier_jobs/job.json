@@ -1,0 +1,42 @@
+{
+  "format_version": 1,
+  "inputs": [
+    {
+      "name": "a1__out",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      },
+      "source": {
+        "from": "job",
+        "job": 1,
+        "node": "a1",
+        "port": "out"
+      }
+    },
+    {
+      "name": "qc_1__zip",
+      "cardinality": "per_sample",
+      "type": {
+        "format": "qc_report"
+      },
+      "source": {
+        "from": "job",
+        "job": 0,
+        "node": "qc_1",
+        "port": "zip"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "report_1__html",
+      "node": "report_1",
+      "port": "html",
+      "cardinality": "per_dataset",
+      "type": {
+        "format": "html_report"
+      }
+    }
+  ]
+}

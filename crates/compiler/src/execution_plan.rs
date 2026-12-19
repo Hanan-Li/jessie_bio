@@ -273,6 +273,41 @@ pub(crate) mod testing {
         registry
     }
 
+    /// Nodes for `many` inputs (docs/design/quantification.md §4), plus the
+    /// generic analysis node: `qc` (paired reads in, a per-sample QC report
+    /// out), `summary` (per-sample QC in, one per-dataset QC report out) and
+    /// `report`, whose `files` input takes any number of QC edges.
+    pub(crate) fn many_registry() -> SpecRegistry {
+        let batch = |process: &str| json!({ "class": "batch", "module": { "process": process, "file": "main.nf" } });
+        let qc = json!({ "format": "qc_report" });
+        let specs: Vec<NodeSpec> = [
+            json!({
+                "id": "qc", "version": "0.1.0", "execution": batch("QC"),
+                "inputs": [{ "name": "reads", "type": { "format": "fastq", "paired": true }, "cardinality": "per_sample" }],
+                "outputs": [{ "name": "zip", "type": qc, "cardinality": "per_sample" }],
+            }),
+            json!({
+                "id": "summary", "version": "0.1.0", "execution": batch("SUMMARY"),
+                "inputs": [{ "name": "qc", "type": qc, "cardinality": "per_sample" }],
+                "outputs": [{ "name": "table", "type": qc, "cardinality": "per_dataset" }],
+            }),
+            json!({
+                "id": "report", "version": "0.1.0", "execution": batch("REPORT"),
+                "inputs": [{ "name": "files", "type": qc, "cardinality": "per_dataset", "many": true }],
+                "outputs": [{ "name": "html", "type": { "format": "html_report" }, "cardinality": "per_dataset" }],
+            }),
+        ]
+        .into_iter()
+        .map(|value| serde_json::from_value(value).unwrap())
+        .chain([generic_spec("analysis", "analysis")])
+        .collect();
+        let mut registry = SpecRegistry::new(specs);
+        for (id, process) in [("qc", "QC"), ("summary", "SUMMARY"), ("report", "REPORT")] {
+            registry.add_module_source(id, "0.1.0", &format!("process {process} {{\n}}\n"));
+        }
+        registry
+    }
+
     /// Build a plan from node names and edges. Names starting with `a` are
     /// analysis nodes; all others are batch. Edges go `out` → the first
     /// free input of the target.

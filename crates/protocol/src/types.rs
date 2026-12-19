@@ -31,7 +31,17 @@ pub enum SemanticType {
     QcReport,
     CountMatrix,
     SampleSheet,
+    /// A genome's sequence (FASTA).
     Genome,
+    /// A transcriptome: one sequence per transcript (FASTA), what Salmon
+    /// indexes.
+    Transcriptome,
+    /// Gene and transcript annotation (GTF).
+    Annotation,
+    /// A Salmon index: a directory (docs/design/quantification.md §3).
+    SalmonIndex,
+    /// One sample's Salmon quantification: a directory with `quant.sf`.
+    SalmonQuant,
     /// A standalone HTML report (FastQC, MultiQC), shown embedded in results.
     HtmlReport,
     /// A rendered result: Vega-Lite spec plus its data (DESIGN.md §3.7).
@@ -84,6 +94,16 @@ mod tests {
     fn parses_format_without_qualifiers() {
         let ty: SemanticType = serde_json::from_str(r#"{"format": "count_matrix"}"#).unwrap();
         assert_eq!(ty, SemanticType::CountMatrix);
+    }
+
+    #[test]
+    fn multi_word_formats_are_snake_case() {
+        let ty: SemanticType = serde_json::from_str(r#"{"format": "salmon_index"}"#).unwrap();
+        assert_eq!(ty, SemanticType::SalmonIndex);
+        assert_eq!(
+            serde_json::to_string(&SemanticType::SalmonQuant).unwrap(),
+            r#"{"format":"salmon_quant"}"#
+        );
     }
 
     #[test]
