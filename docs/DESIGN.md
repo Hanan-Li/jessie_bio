@@ -196,7 +196,7 @@ Every node execution is memoized by **cache key = hash(node id + version, resolv
 - Reference-consuming nodes expose a **`Genome` dropdown** ("Human GRCh38, Ensembl 110") — never a file input.
 - Behind it: a platform-curated **reference registry** — versioned, content-hashed entries (FASTA, GTF, prebuilt indexes) in a platform bucket. In the compiler they resolve to ordinary typed inputs, so provenance and caching cover them automatically; index building is itself a memoized node (first user pays, everyone else hits cache).
 - Per-workspace custom references (unusual organisms/annotations) use the same registry, project-scoped. v1 ships human + mouse.
-- *Decided 2026-12-09 (P1 review).* With no platform bucket yet, the P1 registry is a short curated list (Ensembl GRCh38 and GRCm39, one release) of download URLs with digests. An agent downloads an entry once, verifies its digest and keeps it; building the Salmon index is an ordinary cached node.
+- *Decided 2026-12-09 (P1 review).* With no platform bucket yet, the P1 registry is a short curated list (Ensembl GRCh38 and GRCm39, one release) of download URLs with digests. An agent downloads an entry once, verifies its digest and keeps it; building the Salmon index is an ordinary cached node. How it is built (a Reference step whose spec holds the list, downloads into an agent-side store): [design/quantification.md](design/quantification.md) §2.
 
 ### 5.4 Multi-machine and multi-environment execution
 
@@ -298,7 +298,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 
 1. **M1 Reports plumbing:** agents upload report outputs; FastQC and MultiQC shown on the run graph in the sandboxed iframe; failed runs upload their Nextflow log. Designed in design/reports.md, built in the order of its §6. Done 2026-12-14 (#53–#57).
 2. **M2 Parameters:** typed parameters in specs, `ext.args` codegen, inspector forms; export-as-Nextflow. Done 2026-12-15 (#59–#63; design/compiler.md §4).
-3. **M3 Quantification:** references (§5.3), fastp, Salmon index and quant, `single_end` in `meta`, containers pinned by digest; the first half of the "Standard RNA-seq" template.
+3. **M3 Quantification:** references (§5.3), fastp, Salmon index and quant, `single_end` in `meta`, containers pinned by digest; the first half of the "Standard RNA-seq" template. Designed in design/quantification.md, built in the order of its §8.
 4. **M4 Samplesheet builder:** the inventory flow with agent data roots, sample metadata columns, the grid; replaces `register-dataset.sh`.
 5. **M5 Differential expression:** DESeq2, shinyngs, GSEA, the DE table, the full template. The RNA-seq vertical slice is done here.
 6. **The AI assistant** (`docs/AI_ASSISTANT.md`) comes next, ahead of M6 and M7: it needs a real library and a template, not accounts (one budget on the development token until then).
@@ -349,8 +349,8 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 **Known gaps** (from the 2026-11-11 review of P0a/P0b and from building P0c):
 
 - Analysis jobs: planned and segmented, but neither compiled nor executed yet.
-- Directory outputs (e.g. `multiqc_data/`) aren't collected; no current port is a directory.
-- Per-sample `meta` carries only `id`; nf-core modules such as fastp and Salmon also need `single_end`, which the compiler knows from `Fastq { paired }`. Needed before those P1 nodes.
+- Directory outputs (e.g. `multiqc_data/`) aren't collected; no current port is a directory. Designed for M3 (design/quantification.md §3).
+- Per-sample `meta` carries only `id`; nf-core modules such as fastp and Salmon also need `single_end`, which the compiler knows from `Fastq { paired }`. Needed before those P1 nodes; designed for M3 (design/quantification.md §5).
 - The library loader doesn't check that process and port names are valid identifiers, or that a node's input and output port names differ (a shared name would give two pieces of data one name). Needed before third-party nodes (P3).
 - Staging treats every manifest path as a local path, so `s3://` URIs would be mangled. Needed with S3 storage.
 - When a run is stopped, the agent reports it about a second before Docker has removed the task container (design/agent.md).
