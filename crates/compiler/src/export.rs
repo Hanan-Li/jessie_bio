@@ -42,6 +42,10 @@ pub fn export_files(
          files in order (R1 before R2). One item for the dataset: a single `path` column.\n"
     );
 
+    // A Reference step's files are downloads: the README says where from,
+    // with the digest to check.
+    let references = plan.pipeline().reference_files();
+
     for (index, job) in plan.jobs().iter().enumerate() {
         let names: Vec<&str> = job.nodes().iter().map(|&n| graph[n].id.as_str()).collect();
         let _ = writeln!(readme, "## job-{index}: {}\n", names.join(", "));
@@ -65,9 +69,16 @@ pub fn export_files(
                 Cardinality::PerSample => "`sample,path`",
                 Cardinality::PerDataset => "`path`",
             };
-            let from = match &input.source {
-                InputSource::Run { node, port } => format!("your data for {node}'s `{port}`"),
-                InputSource::Job { job, node, port } => format!(
+            let from = match (&input.source, references.get(&input.name)) {
+                (InputSource::Run { .. }, Some(file)) => format!(
+                    "{} (check: `sha256sum` gives {})",
+                    file.url,
+                    file.digest.hex()
+                ),
+                (InputSource::Run { node, port }, None) => {
+                    format!("your data for {node}'s `{port}`")
+                }
+                (InputSource::Job { job, node, port }, _) => format!(
                     "the files job-{} published under `results/{node}__{port}/`",
                     job.0
                 ),
@@ -159,6 +170,22 @@ mod tests {
         );
         assert!(
             readme.contains("the files job-1 published under `results/a1__out/`"),
+            "{readme}"
+        );
+    }
+
+    #[test]
+    fn reference_inputs_say_where_to_download_them() {
+        let plan = crate::execution_plan::testing::reference_plan();
+        let registry = crate::execution_plan::testing::reference_registry();
+        let files = export_files(&plan, &registry, "With a reference").unwrap();
+        let readme = &files["README.md"];
+        assert!(
+            readme.contains(&format!(
+                "`--ref_1__transcriptome`: a manifest (`path`) of https://example.org/human.fa.gz \
+                 (check: `sha256sum` gives {})",
+                "ab".repeat(32)
+            )),
             "{readme}"
         );
     }

@@ -8,7 +8,10 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, bail, ensure};
 
-use crate::spec::{Execution, NodeSpec};
+use std::collections::BTreeMap;
+
+use crate::params::ParamKind;
+use crate::spec::{Execution, GenomeEntry, NodeSpec};
 use crate::types::{Cardinality, SemanticType};
 
 /// One node version from the library: its spec, the directory holding its
@@ -78,6 +81,20 @@ fn load_node(dir: &Path) -> anyhow::Result<LibraryNode> {
         );
     }
 
+    if let Execution::Reference { genomes } = &spec.execution {
+        check_reference(&spec, genomes)?;
+    } else {
+        // A batch step passes every parameter to its tool, so each needs
+        // the tool's flag.
+        for param in &spec.params {
+            ensure!(
+                param.arg.is_some(),
+                "parameter `{}` has no `arg`: the tool's flag it sets",
+                param.name
+            );
+        }
+    }
+
     let mut module_source = None;
     if let Execution::Batch { module } = &spec.execution {
         // Only plain relative paths: a module must live inside its node's
@@ -110,6 +127,69 @@ fn load_node(dir: &Path) -> anyhow::Result<LibraryNode> {
         dir: dir.to_path_buf(),
         module_source,
     })
+}
+
+/// A Reference step (docs/design/quantification.md §2): no inputs, one
+/// parameter, `genome`, choosing among exactly the step's genomes, and every
+/// genome has an `https://` file for every output.
+fn check_reference(spec: &NodeSpec, genomes: &BTreeMap<String, GenomeEntry>) -> anyhow::Result<()> {
+    ensure!(spec.inputs.is_empty(), "a reference step has no inputs");
+    ensure!(
+        !genomes.is_empty(),
+        "a reference step needs at least one genome"
+    );
+    let [param] = spec.params.as_slice() else {
+        bail!("a reference step has exactly one parameter, `genome`");
+    };
+    let ParamKind::Choice { choices, .. } = &param.kind else {
+        bail!("a reference step's parameter must be a choice");
+    };
+    ensure!(
+        param.name == "genome" && param.arg.is_none(),
+        "a reference step's parameter is `genome`, with no `arg`"
+    );
+    let mut sorted = choices.clone();
+    sorted.sort();
+    let names: Vec<String> = genomes.keys().cloned().collect();
+    ensure!(
+        sorted == names,
+        "`genome` choices ({}) must be exactly the genomes ({})",
+        choices.join(", "),
+        names.join(", ")
+    );
+    for (name, genome) in genomes {
+        ensure!(
+            !genome.label.trim().is_empty(),
+            "genome `{name}` needs a label"
+        );
+        let ports: Vec<&String> = spec.outputs.iter().map(|port| &port.name).collect();
+        let files: Vec<&String> = genome.files.keys().collect();
+        let mut wanted = ports.clone();
+        wanted.sort();
+        ensure!(
+            files == wanted,
+            "genome `{name}` must have one file per output ({})",
+            ports
+                .iter()
+                .map(|p| p.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        for (port, file) in &genome.files {
+            ensure!(
+                file.url.starts_with("https://"),
+                "genome `{name}`, file `{port}`: only https:// URLs are allowed"
+            );
+        }
+    }
+    for port in &spec.outputs {
+        ensure!(
+            port.cardinality == Cardinality::PerDataset,
+            "reference output `{}` must be per-dataset",
+            port.name
+        );
+    }
+    Ok(())
 }
 
 /// Every `container` line must name its image by digest
@@ -318,5 +398,74 @@ mod tests {
             TOOL_MODULE,
         );
         assert!(error_of(&root).contains("output `qc` can't be `many`"));
+    }
+
+    // ---- Reference steps ----
+
+    fn reference_library(change: impl FnOnce(&mut serde_json::Value)) -> tempfile::TempDir {
+        let mut spec = crate::execution_plan::testing::reference_spec_json();
+        change(&mut spec);
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("genome_ref/0.1.0");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("spec.json"), spec.to_string()).unwrap();
+        root
+    }
+
+    #[test]
+    fn accepts_a_reference_step_without_a_module() {
+        let root = reference_library(|_| {});
+        let nodes = load_library(root.path()).unwrap();
+        assert!(nodes[0].spec.is_reference());
+        assert!(nodes[0].module_source.is_none());
+    }
+
+    #[test]
+    fn a_reference_step_must_offer_exactly_its_genomes() {
+        let root = reference_library(|spec| {
+            spec["params"][0]["choices"] = serde_json::json!(["test"]);
+            spec["params"][0]["labels"] = serde_json::json!({});
+        });
+        assert!(error_of(&root).contains("must be exactly the genomes (human, test)"));
+    }
+
+    #[test]
+    fn a_reference_genome_needs_a_file_per_output() {
+        let root = reference_library(|spec| {
+            let files = &mut spec["execution"]["genomes"]["human"]["files"];
+            files.as_object_mut().unwrap().remove("annotation");
+        });
+        assert!(error_of(&root).contains("genome `human` must have one file per output"));
+    }
+
+    #[test]
+    fn a_reference_file_must_be_https() {
+        let root = reference_library(|spec| {
+            spec["execution"]["genomes"]["test"]["files"]["annotation"]["url"] =
+                serde_json::json!("http://example.org/test.gtf");
+        });
+        assert!(error_of(&root).contains("only https:// URLs are allowed"));
+    }
+
+    #[test]
+    fn a_reference_genome_parameter_has_no_flag() {
+        let root = reference_library(|spec| {
+            spec["params"][0]["arg"] = serde_json::json!("--genome");
+        });
+        assert!(error_of(&root).contains("is `genome`, with no `arg`"));
+    }
+
+    #[test]
+    fn a_batch_parameter_needs_a_flag() {
+        let spec = serde_json::json!({
+            "id": "tool", "version": "1.0.0",
+            "execution": { "class": "batch", "module": { "process": "TOOL", "file": "main.nf" } },
+            "inputs": [], "outputs": [],
+            "params": [{ "name": "fast", "label": "Fast", "help": "Go fast.",
+                "type": "boolean", "default": false }],
+        })
+        .to_string();
+        let root = library_with("tool", "1.0.0", &spec, TOOL_MODULE);
+        assert!(error_of(&root).contains("parameter `fast` has no `arg`"));
     }
 }

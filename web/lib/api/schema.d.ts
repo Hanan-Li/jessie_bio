@@ -833,10 +833,12 @@ export interface components {
         };
     /**
      * @description Analysis steps can be drawn and saved, but not launched yet (no agent
-     *     runs them), so the UI can say so early.
+     *     runs them), so the UI can say so early. A reference step has no inputs
+     *     and runs nowhere: its outputs are files from a curated genome list
+     *     (docs/design/quantification.md §2).
      * @enum {string}
      */
-    SpecClass: "batch" | "analysis";
+    SpecClass: "batch" | "analysis" | "reference";
     SpecList: {
       specs: components["schemas"]["SpecView"][];
     };
@@ -848,8 +850,12 @@ export interface components {
      *     it while typing. The server checks again on validate and launch.
      */
     SpecParam: components["schemas"]["SpecParamKind"] & {
-      /** @description The tool's flag, e.g. `--title`, for people who know the tool. */
-      arg: string;
+      /**
+       * @description The tool's flag, e.g. `--title`, for people who know the tool.
+       *     Absent for a setting that isn't passed to a tool (a Reference
+       *     step's genome).
+       */
+      arg?: string | null;
       help: string;
       label: string;
       name: string;
@@ -887,6 +893,13 @@ export interface components {
       | {
           choices: string[];
           default: string;
+          /**
+           * @description What to show for a value, where it isn't the value itself
+           *     (`ensembl_grch38_113` → "Human GRCh38 (Ensembl 113)").
+           */
+          labels: {
+            [key: string]: string;
+          };
           /** @enum {string} */
           type: "choice";
         }

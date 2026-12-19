@@ -1,0 +1,28 @@
+{
+  "format_version": 1,
+  "inputs": [
+    {
+      "name": "ref_1__transcriptome",
+      "cardinality": "per_dataset",
+      "type": {
+        "format": "transcriptome"
+      },
+      "source": {
+        "from": "run",
+        "node": "ref_1",
+        "port": "transcriptome"
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "name": "index_1__index",
+      "node": "index_1",
+      "port": "index",
+      "cardinality": "per_dataset",
+      "type": {
+        "format": "salmon_index"
+      }
+    }
+  ]
+}

@@ -109,6 +109,7 @@ export const multiqc2: NodeSpec = {
       type: "choice",
       default: "fast",
       choices: ["fast", "exact"],
+      labels: {},
     },
   ],
 };

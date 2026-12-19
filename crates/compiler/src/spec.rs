@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use protocol::digest::Digest;
 use serde::{Deserialize, Serialize};
 
 use crate::library::LibraryNode;
@@ -24,6 +25,33 @@ pub enum Execution {
     Batch { module: NextflowModule },
     /// Run directly in a container by the agent, bypassing Nextflow.
     Analysis { container: String },
+    /// Not run at all: a Reference step, whose outputs are files from the
+    /// curated genome list it carries (docs/design/quantification.md §2).
+    /// Its `genome` parameter picks the entry; the API resolves the files
+    /// to download URLs at launch, and the agent fetches them.
+    Reference {
+        genomes: BTreeMap<String, GenomeEntry>,
+    },
+}
+
+/// One genome in a Reference step's list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenomeEntry {
+    /// What a scientist reads: "Human GRCh38 (Ensembl 113)".
+    pub label: String,
+    /// One file per output port, keyed by port name.
+    pub files: BTreeMap<String, RemoteFile>,
+}
+
+/// A file to download, and what it must be when it arrives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteFile {
+    /// An `https://` URL (the loader checks).
+    pub url: String,
+    pub digest: Digest,
+    pub size: u64,
 }
 
 /// The Nextflow process behind a batch node.
@@ -78,6 +106,11 @@ pub struct NodeSpec {
 impl NodeSpec {
     pub fn is_analysis(&self) -> bool {
         matches!(self.execution, Execution::Analysis { .. })
+    }
+
+    /// A Reference step: part of the canvas, but never part of a job.
+    pub fn is_reference(&self) -> bool {
+        matches!(self.execution, Execution::Reference { .. })
     }
 
     pub fn input(&self, name: &str) -> Option<&PortSpec> {

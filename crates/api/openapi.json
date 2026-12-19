@@ -2602,10 +2602,11 @@
       },
       "SpecClass": {
         "type": "string",
-        "description": "Analysis steps can be drawn and saved, but not launched yet (no agent\nruns them), so the UI can say so early.",
+        "description": "Analysis steps can be drawn and saved, but not launched yet (no agent\nruns them), so the UI can say so early. A reference step has no inputs\nand runs nowhere: its outputs are files from a curated genome list\n(docs/design/quantification.md §2).",
         "enum": [
           "batch",
-          "analysis"
+          "analysis",
+          "reference"
         ]
       },
       "SpecList": {
@@ -2654,13 +2655,15 @@
             "required": [
               "name",
               "label",
-              "help",
-              "arg"
+              "help"
             ],
             "properties": {
               "arg": {
-                "type": "string",
-                "description": "The tool's flag, e.g. `--title`, for people who know the tool."
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The tool's flag, e.g. `--title`, for people who know the tool.\nAbsent for a setting that isn't passed to a tool (a Reference\nstep's genome)."
               },
               "help": {
                 "type": "string"
@@ -2767,6 +2770,7 @@
             "required": [
               "default",
               "choices",
+              "labels",
               "type"
             ],
             "properties": {
@@ -2778,6 +2782,16 @@
               },
               "default": {
                 "type": "string"
+              },
+              "labels": {
+                "type": "object",
+                "description": "What to show for a value, where it isn't the value itself\n(`ensembl_grch38_113` → \"Human GRCh38 (Ensembl 113)\").",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
               },
               "type": {
                 "type": "string",

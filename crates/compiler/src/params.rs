@@ -9,6 +9,7 @@
 //! together, so a `ParamSpec` that exists has already passed every check:
 //! code that holds one never has to ask "is the default valid?".
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -24,8 +25,10 @@ pub struct ParamSpec {
     pub label: String,
     /// One or two sentences a scientist can act on.
     pub help: String,
-    /// The tool's flag, e.g. `--kmers`.
-    pub arg: String,
+    /// The tool's flag, e.g. `--kmers`. Every batch step's parameter has
+    /// one (the library loader checks); a parameter that isn't passed to a
+    /// tool, such as a Reference step's genome, has none.
+    pub arg: Option<String>,
     pub kind: ParamKind,
 }
 
@@ -51,6 +54,10 @@ pub enum ParamKind {
     Choice {
         default: String,
         choices: Vec<String>,
+        /// What the form shows for a value, where it isn't the value
+        /// itself: `ensembl_grch38_113` → "Human GRCh38 (Ensembl 113)".
+        /// Empty when the values speak for themselves.
+        labels: BTreeMap<String, String>,
     },
     Text {
         default: String,
@@ -140,7 +147,8 @@ impl ParamSpec {
     /// none (`false`, or empty text). The value must have come from
     /// [`ParamSpec::check`] or [`ParamSpec::default_value`].
     pub fn arg_words(&self, value: &ParamValue) -> Option<String> {
-        let arg = &self.arg;
+        // `?` works on an `Option` too: no flag, no words.
+        let arg = self.arg.as_ref()?;
         match value {
             ParamValue::Integer(number) => Some(format!("{arg} {number}")),
             ParamValue::Number(number) => Some(format!("{arg} {number}")),
@@ -216,7 +224,10 @@ pub struct RawParam {
     choices: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     max_length: Option<usize>,
-    arg: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    labels: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arg: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,8 +258,16 @@ fn build(raw: RawParam) -> Result<ParamSpec, String> {
     if raw.label.trim().is_empty() || raw.help.trim().is_empty() {
         return Err("needs a label and help text".into());
     }
-    if !raw.arg.starts_with('-') || !is_plain_word(&raw.arg) {
-        return Err(format!("`{}` is not a flag like --kmers", raw.arg));
+    if let Some(arg) = &raw.arg
+        && (!arg.starts_with('-') || !is_plain_word(arg))
+    {
+        return Err(format!("`{arg}` is not a flag like --kmers"));
+    }
+    if raw.ty != ParamType::Choice && raw.labels.is_some() {
+        return Err(format!(
+            "`labels` doesn't apply to a {:?} parameter",
+            raw.ty
+        ));
     }
     let unused = |field: &str, present: bool| {
         if present {
@@ -305,9 +324,17 @@ fn build(raw: RawParam) -> Result<ParamSpec, String> {
                     "choice `{bad}` must be one word of letters, digits and _ . : + -"
                 ));
             }
+            let labels = raw.labels.clone().unwrap_or_default();
+            if let Some(value) = labels.keys().find(|value| !choices.contains(value)) {
+                return Err(format!("`labels` names `{value}`, which is not a choice"));
+            }
+            if labels.values().any(|label| label.trim().is_empty()) {
+                return Err("a label in `labels` is empty".into());
+            }
             ParamKind::Choice {
                 default: String::new(),
                 choices,
+                labels,
             }
         }
         ParamType::Text => {
@@ -376,6 +403,7 @@ impl From<ParamSpec> for RawParam {
             max: None,
             choices: None,
             max_length: None,
+            labels: None,
             arg: spec.arg,
         };
         match spec.kind {
@@ -395,10 +423,15 @@ impl From<ParamSpec> for RawParam {
                 raw.ty = ParamType::Boolean;
                 raw.default = default.into();
             }
-            ParamKind::Choice { default, choices } => {
+            ParamKind::Choice {
+                default,
+                choices,
+                labels,
+            } => {
                 raw.ty = ParamType::Choice;
                 raw.default = default.into();
                 raw.choices = Some(choices);
+                raw.labels = (!labels.is_empty()).then_some(labels);
             }
             ParamKind::Text {
                 default,
@@ -534,6 +567,45 @@ mod tests {
             "name": "t", "label": "T", "help": "T.", "type": "text", "default": "", "arg": "--t",
         });
         assert!(param(text).unwrap_err().contains("text needs `max_length`"));
+    }
+
+    #[test]
+    fn choices_can_have_labels() {
+        let genome = json!({
+            "name": "genome", "label": "Genome", "help": "Which one.",
+            "type": "choice", "default": "grch38", "choices": ["grch38", "test"],
+            "labels": { "grch38": "Human GRCh38" },
+        });
+        let spec = param(genome.clone()).unwrap();
+        let ParamKind::Choice { labels, .. } = &spec.kind else {
+            panic!("a choice");
+        };
+        assert_eq!(labels["grch38"], "Human GRCh38");
+        assert_eq!(spec.arg, None);
+        // Round trip: labels kept, the missing `arg` still missing.
+        assert_eq!(serde_json::to_value(&spec).unwrap(), genome);
+        // No flag means no words in `ext.args`.
+        assert_eq!(spec.arg_words(&ParamValue::Text("test".into())), None);
+
+        let mut stray = genome.clone();
+        stray["labels"] = json!({ "grcm39": "Mouse" });
+        assert!(
+            param(stray)
+                .unwrap_err()
+                .contains("names `grcm39`, which is not a choice")
+        );
+        let mut blank = genome;
+        blank["labels"] = json!({ "test": " " });
+        assert!(param(blank).unwrap_err().contains("is empty"));
+        let integer = json!({
+            "name": "k", "label": "K", "help": "K.", "type": "integer", "default": 1,
+            "labels": { "1": "one" }, "arg": "-k",
+        });
+        assert!(
+            param(integer)
+                .unwrap_err()
+                .contains("`labels` doesn't apply")
+        );
     }
 
     #[test]
