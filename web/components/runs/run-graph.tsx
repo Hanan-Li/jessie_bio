@@ -14,7 +14,9 @@ import "@xyflow/react/dist/style.css";
 import { FileText } from "lucide-react";
 import { useMemo } from "react";
 
-import type { JobView, PipelineVersionView } from "@/lib/api/types";
+import { useNodeSpecs } from "@/lib/api/queries";
+import type { JobView, NodeSpec, PipelineVersionView } from "@/lib/api/types";
+import { indexSpecs, specKey } from "@/lib/builder/connect";
 import { placeMissing } from "@/lib/builder/layout";
 import { reportCounts } from "@/lib/runs/files";
 import { type Pill, jobOfStep, stepPill } from "@/lib/runs/states";
@@ -28,6 +30,11 @@ type RunStepData = {
   pill: Pill | undefined;
   /** Reports this step made (docs/design/reports.md §5). */
   reports: number;
+  /**
+   * For a Reference step, which has no job (docs/design/quantification.md
+   * §2): the genome it gave the run.
+   */
+  reference: string | undefined;
 };
 type RunStepNode = Node<RunStepData, "runStep">;
 
@@ -49,7 +56,9 @@ export function RunGraph({
   onSelectJob?: (index: number) => void;
 }) {
   const byStep = useMemo(() => jobOfStep(jobs), [jobs]);
+  const library = useNodeSpecs().data?.specs;
   const { nodes, edges } = useMemo(() => {
+    const specs = indexSpecs(library ?? []);
     const layout = placeMissing(version.canvas, version.layout ?? {});
     const reports = reportCounts(jobs);
     const nodes: RunStepNode[] = version.canvas.nodes.map((node) => {
@@ -63,6 +72,7 @@ export function RunGraph({
           version: node.version,
           pill: job && stepPill(job),
           reports: reports.get(node.id) ?? 0,
+          reference: referenceName(specs.get(specKey(node.spec, node.version)), node.params),
         },
       };
     });
@@ -74,7 +84,7 @@ export function RunGraph({
       animated: byStep.get(edge.to.node)?.state === "leased",
     }));
     return { nodes, edges };
-  }, [version, jobs, byStep]);
+  }, [version, jobs, byStep, library]);
 
   return (
     <ReactFlow
@@ -118,6 +128,8 @@ function RunStepCard({ id, data }: NodeProps<RunStepNode>) {
       <div className="flex flex-wrap items-center gap-2">
         {data.pill ? (
           <StatePill pill={data.pill} />
+        ) : data.reference ? (
+          <span className="text-xs text-muted-foreground">Reference: {data.reference}</span>
         ) : (
           <span className="text-xs text-muted-foreground">Not in this run</span>
         )}
@@ -131,4 +143,16 @@ function RunStepCard({ id, data }: NodeProps<RunStepNode>) {
       <Handle type="source" position={Position.Right} className="opacity-0" />
     </div>
   );
+}
+
+/** The genome a Reference step chose, in words; `undefined` for other steps. */
+function referenceName(
+  spec: NodeSpec | undefined,
+  params: Record<string, unknown> | undefined,
+): string | undefined {
+  if (spec?.class !== "reference") return undefined;
+  const genome = spec.params.find((param) => param.name === "genome");
+  if (genome?.type !== "choice") return undefined;
+  const chosen = String(params?.genome ?? genome.default);
+  return genome.labels[chosen] ?? chosen;
 }

@@ -10,6 +10,10 @@ const FORMATS: Record<string, string> = {
   bam: "BAM",
   qc_report: "QC report",
   html_report: "HTML report",
+  transcriptome: "Transcriptome",
+  annotation: "Annotation",
+  salmon_index: "Salmon index",
+  salmon_quant: "Salmon quantification",
 };
 
 export function formatName(type: SemanticType): string {
@@ -40,6 +44,10 @@ const COLOURS: Record<string, string> = {
   bam: "bg-emerald-500!",
   qc_report: "bg-amber-500!",
   html_report: "bg-violet-500!",
+  transcriptome: "bg-rose-500!",
+  annotation: "bg-lime-500!",
+  salmon_index: "bg-orange-500!",
+  salmon_quant: "bg-teal-500!",
 };
 
 export function portColour(type: SemanticType): string {

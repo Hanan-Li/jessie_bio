@@ -109,11 +109,13 @@ A **template** is a pipeline to start from (DESIGN.md §3.1): a canvas and its l
 
 ## 8. Build order (M3)
 
-One pull request each, opened one at a time against `main`:
+One pull request each, opened one at a time against `main`. Built as planned, except that references and the web part were each split in two, which made eight PRs:
 
-1. This design doc.
-2. Compiler: `many` ports with `mix` codegen, `single_end` in `meta`, the new semantic types, choice `labels`, the container-digest check.
-3. Protocol and agent: directory outputs (tree digests in collecting and staging); checked with a stub run whose output is a directory.
-4. References: the `reference` execution class and its spec checks, compiling reference steps to run inputs, launch resolving them, the agent's reference store and download; the e2e test uses the test genome.
-5. Nodes: `fastp`, `salmon_index`, `salmon_quant`, `reference_genome` 0.1.0 and `multiqc` 0.3.0; checked with `nextflow lint`, a stub run and a real Docker run on the test genome and reads.
-6. Web: the Reference step on the builder (no inputs), several edges into a `many` port, choice labels, reference steps on the run page; the template and "New pipeline from template".
+1. This design doc (#65).
+2. Compiler: `many` ports with `mix` codegen, `single_end` in `meta`, the new semantic types, the container-digest check (#66).
+3. Agent: directory outputs, hashed as trees (#67).
+4. References in the compiler and API: the `reference` execution class and its spec checks, reference steps compiled to run inputs, launch resolving them to download URLs, optional `arg` and choice `labels` (#68).
+5. Agent: the reference store, which downloads and checks each file (#69).
+6. Nodes: `fastp`, `salmon_index`, `salmon_quant`, `reference_genome` 0.1.0 and `multiqc` 0.3.0. Checked with `nextflow lint`, a stub run and a real Docker run on the test genome and reads. The e2e test runs the quantification canvas (#70).
+7. Web builder: several edges into a `many` port, choice labels, the Reference step in the palette and inspector, and reference steps on the run page.
+8. Templates: `templates/*.json`, `GET /api/templates`, and "Start from a template" on the Pipelines page.

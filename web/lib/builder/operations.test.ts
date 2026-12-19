@@ -71,7 +71,7 @@ describe("applyOperation", () => {
     const attempts = [
       { op: "remove_step", node: "ghost" },
       { op: "connect", from: { node: "ghost", port: "zip" }, to: files },
-      { op: "connect", from: zip, to: files }, // already fed
+      { op: "connect", from: zip, to: files }, // already there
       { op: "connect", from: zip, to: { node: "fastqc_1", port: "reads" } }, // itself
       { op: "disconnect", from: files, to: zip },
       { op: "set_param", node: "ghost", name: "title", value: "x" },

@@ -52,11 +52,37 @@ export function isFed(canvas: Canvas, input: PortRef): boolean {
   return canvas.edges.some((edge) => edge.to.node === input.node && edge.to.port === input.port);
 }
 
+/**
+ * Does this input take several edges? A `many` input (MultiQC's files, for
+ * example) gathers everything wired to it; any other input takes one.
+ */
+export function takesMany(canvas: Canvas, specs: SpecIndex, input: PortRef): boolean {
+  const port = specOf(canvas, specs, input.node)?.inputs.find((p) => p.name === input.port);
+  return port?.many ?? false;
+}
+
+/** Is there already an edge from exactly this output to exactly this input? */
+function isWired(canvas: Canvas, from: PortRef, to: PortRef): boolean {
+  return canvas.edges.some(
+    (edge) =>
+      edge.from.node === from.node &&
+      edge.from.port === from.port &&
+      edge.to.node === to.node &&
+      edge.to.port === to.port,
+  );
+}
+
+/** Can one more edge attach to this input? */
+function hasRoom(canvas: Canvas, specs: SpecIndex, from: PortRef, to: PortRef): boolean {
+  if (takesMany(canvas, specs, to)) return !isWired(canvas, from, to);
+  return !isFed(canvas, to);
+}
+
 /** Everything a new edge must satisfy to be drawn. */
 export function canConnect(canvas: Canvas, specs: SpecIndex, from: PortRef, to: PortRef): boolean {
   return (
     from.node !== to.node &&
-    !isFed(canvas, to) &&
+    hasRoom(canvas, specs, from, to) &&
     typesFit(canvas, specs, from, to) &&
     !wouldCycle(canvas, from.node, to.node)
   );

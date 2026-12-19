@@ -12,6 +12,16 @@ describe("typeInWords", () => {
       "BAM, sorted, one per sample",
     );
     expect(typeInWords({ format: "qc_report" }, "per_dataset")).toBe("QC report, one per dataset");
+    expect(typeInWords({ format: "salmon_index" }, "per_dataset")).toBe(
+      "Salmon index, one per dataset",
+    );
+  });
+
+  it("gives the quantification formats colours of their own", () => {
+    const formats = ["transcriptome", "annotation", "salmon_index", "salmon_quant"] as const;
+    const colours = new Set(formats.map((format) => portColour({ format })));
+    expect(colours.size).toBe(formats.length);
+    expect(colours.has("bg-slate-500!")).toBe(false);
   });
 
   it("falls back for formats it has no words or colour for", () => {

@@ -120,7 +120,7 @@ function Field({
           <SelectContent>
             {param.choices.map((choice) => (
               <SelectItem key={choice} value={choice}>
-                {choice}
+                {param.labels[choice] ?? choice}
               </SelectItem>
             ))}
           </SelectContent>

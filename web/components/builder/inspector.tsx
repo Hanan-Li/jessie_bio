@@ -83,6 +83,12 @@ function StepDetails({
               An analysis step: it can be saved, but not run yet.
             </p>
           )}
+          {spec.class === "reference" && (
+            <p className="text-muted-foreground">
+              A reference: when a run starts, the computer running it downloads the chosen
+              genome&apos;s files once, checks them, and keeps them for later runs.
+            </p>
+          )}
         </>
       ) : (
         <p className="text-destructive">This version isn&apos;t in the library.</p>
@@ -118,6 +124,7 @@ function PortList({ title, ports }: { title: string; ports: NodeSpec["inputs"] }
             <span className="text-muted-foreground">
               {" "}
               · {typeInWords(port.type, port.cardinality)}
+              {port.many && ", takes several connections"}
             </span>
           </li>
         ))}

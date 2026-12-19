@@ -8,9 +8,10 @@
  * changes the one it was given. React (and the undo history) rely on that:
  * a changed canvas is a different object, an unchanged one is the same.
  *
- * Operations check structure only (does the node exist, is the input free).
- * Type rules stay on the server; the UI only offers connections the
- * palette's `connects_to` allows.
+ * Operations check structure only (does the node exist, is this edge new).
+ * How many edges an input takes depends on its spec (a `many` input takes
+ * several), so that rule, like the type rules, stays on the server; the UI
+ * only offers connections `canConnect` allows.
  */
 import type { Canvas, PortRef } from "@/lib/api/types";
 
@@ -85,8 +86,10 @@ export function applyOperation(canvas: Canvas, operation: Operation): Applied {
       requireNode(canvas, from.node);
       requireNode(canvas, to.node);
       if (from.node === to.node) throw new OperationError("a step can't feed itself");
-      if (canvas.edges.some((edge) => samePort(edge.to, to))) {
-        throw new OperationError(`${to.node}.${to.port} is already connected`);
+      if (canvas.edges.some((edge) => samePort(edge.from, from) && samePort(edge.to, to))) {
+        throw new OperationError(
+          `${from.node}.${from.port} is already connected to ${to.node}.${to.port}`,
+        );
       }
       return { canvas: { ...canvas, edges: [...canvas.edges, { from, to }] } };
     }

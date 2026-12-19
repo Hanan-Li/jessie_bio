@@ -93,6 +93,7 @@ function PortRow({ node, port, side }: { node: string; port: Port; side: "input"
   });
 
   const words = typeInWords(port.type, port.cardinality);
+  const many = input && port.many ? " (takes several connections)" : "";
   return (
     <div
       className={cn(
@@ -100,7 +101,7 @@ function PortRow({ node, port, side }: { node: string; port: Port; side: "input"
         input ? "justify-start" : "justify-end",
         dimmed && "opacity-30",
       )}
-      title={`${port.name}: ${words}`}
+      title={`${port.name}: ${words}${many}`}
     >
       <Handle
         id={port.name}
