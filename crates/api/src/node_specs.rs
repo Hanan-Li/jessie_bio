@@ -279,13 +279,19 @@ mod tests {
         assert_eq!(
             names,
             [
+                "fastp 0.1.0",
                 "fastqc 0.1.0",
                 "fastqc 0.2.0",
                 "multiqc 0.1.0",
-                "multiqc 0.2.0"
+                "multiqc 0.2.0",
+                "multiqc 0.3.0",
+                "reference_genome 0.1.0",
+                "salmon_index 0.1.0",
+                "salmon_quant 0.1.0",
             ]
         );
-        let fastqc = &specs[0];
+        let spec = |name: &str| &specs[names.iter().position(|n| n == name).unwrap()];
+        let fastqc = spec("fastqc 0.1.0");
         assert_eq!(fastqc["class"], "batch");
         assert_eq!(
             fastqc["inputs"][0],
@@ -296,8 +302,8 @@ mod tests {
                 "many": false
             })
         );
-        // FastQC's zip (a QC report) feeds MultiQC; its HTML report feeds
-        // nothing in the library; and nothing in the library makes FASTQ.
+        // FastQC's zip (a QC report) feeds every MultiQC; its HTML report
+        // feeds nothing in the library.
         let zip = &fastqc["outputs"][1];
         assert_eq!(zip["name"], "zip");
         assert_eq!(zip["type"], json!({ "format": "qc_report" }));
@@ -306,6 +312,7 @@ mod tests {
             json!([
                 { "spec": "multiqc", "version": "0.1.0", "port": "multiqc_files" },
                 { "spec": "multiqc", "version": "0.2.0", "port": "multiqc_files" },
+                { "spec": "multiqc", "version": "0.3.0", "port": "multiqc_files" },
             ])
         );
         assert_eq!(fastqc["outputs"][0]["connects_to"], json!([]));
@@ -315,8 +322,9 @@ mod tests {
         );
         assert_eq!(fastqc["params"], json!([]), "FastQC 0.1.0 has no settings");
         // MultiQC 0.2.0's settings, each with its type's fields only.
+        let multiqc = spec("multiqc 0.2.0");
         assert_eq!(
-            specs[3]["params"][0],
+            multiqc["params"][0],
             json!({
                 "name": "title",
                 "label": "Report title",
@@ -328,9 +336,18 @@ mod tests {
             })
         );
         assert_eq!(
-            specs[3]["params"][2]["type"], "boolean",
+            multiqc["params"][2]["type"], "boolean",
             "fullnames is a yes/no setting"
         );
+        assert_eq!(spec("multiqc 0.3.0")["inputs"][0]["many"], true);
+        // The Reference step: its own class, no inputs, a genome dropdown
+        // with labels and no flag.
+        let reference = spec("reference_genome 0.1.0");
+        assert_eq!(reference["class"], "reference");
+        assert_eq!(reference["inputs"], json!([]));
+        let genome = &reference["params"][0];
+        assert_eq!(genome["labels"]["test_yeast"], "Test genome (yeast subset)");
+        assert!(genome["arg"].is_null(), "{genome}");
     }
 
     #[sqlx::test(migrations = "./migrations")]

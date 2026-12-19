@@ -1,0 +1,25 @@
+{
+  "id": "salmon_index",
+  "version": "0.1.0",
+  "execution": {
+    "class": "batch",
+    "module": { "process": "SALMON_INDEX", "file": "main.nf" }
+  },
+  "inputs": [
+    { "name": "transcriptome", "type": { "format": "transcriptome" }, "cardinality": "per_dataset" }
+  ],
+  "outputs": [
+    { "name": "index", "type": { "format": "salmon_index" }, "cardinality": "per_dataset" }
+  ],
+  "params": [
+    {
+      "name": "kmer",
+      "label": "K-mer length",
+      "help": "Length of the sequences Salmon indexes. 31 works for reads of 75 bp or longer; use a smaller value for shorter reads. Must be odd.",
+      "type": "choice",
+      "default": "31",
+      "choices": ["19", "21", "23", "25", "27", "29", "31"],
+      "arg": "-k"
+    }
+  ]
+}

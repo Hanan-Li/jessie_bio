@@ -493,6 +493,21 @@ mod tests {
     }
 
     #[test]
+    fn rnaseq_quantification_project() {
+        // The first half of the Standard RNA-seq template
+        // (docs/design/quantification.md §1), with the real library.
+        let canvas =
+            Canvas::from_json(include_str!("../testdata/rnaseq_quant.canvas.json")).unwrap();
+        let registry = test_registry();
+        let plan = ExecutionPlan::build(validate(&canvas, &registry).unwrap());
+        assert_eq!(job_ids(&plan).len(), 1, "every step is batch: one segment");
+
+        let project = plan.nextflow_project(JobId(0), &registry).unwrap();
+
+        assert_matches_expected(&project, "rnaseq_quant");
+    }
+
+    #[test]
     fn segment_reading_an_earlier_jobs_output() {
         // b1 → a1 → b2: job 2 reads a1's output from its manifest, and has
         // one unconnected input the run supplies.

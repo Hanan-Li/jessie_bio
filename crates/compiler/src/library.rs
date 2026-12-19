@@ -255,10 +255,15 @@ mod tests {
         assert_eq!(
             ids,
             vec![
+                "fastp 0.1.0",
                 "fastqc 0.1.0",
                 "fastqc 0.2.0",
                 "multiqc 0.1.0",
-                "multiqc 0.2.0"
+                "multiqc 0.2.0",
+                "multiqc 0.3.0",
+                "reference_genome 0.1.0",
+                "salmon_index 0.1.0",
+                "salmon_quant 0.1.0",
             ]
         );
     }
