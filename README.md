@@ -246,8 +246,10 @@ cargo run -p agent -- serve --server http://127.0.0.1:8470 --work-dir out/agent 
 
 Each attempt runs in `out/agent/jobs/<job_id>/<attempt>/` (the lease, the
 project, the input manifests and the run directory); project files are cached
-by digest in `~/.cache/jessie-agent/blobs` (`--cache-dir` to change). Leave out
-`--stub` for real runs with Docker.
+by digest in `~/.cache/jessie-agent/blobs` (`--cache-dir` to change), and
+reference genomes a run needs are downloaded once into
+`~/.cache/jessie-agent/references` (`--references-dir`). Leave out `--stub` for
+real runs with Docker.
 
 ## Run the web UI
 
