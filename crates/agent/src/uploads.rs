@@ -65,6 +65,18 @@ pub async fn upload(
         if sent.contains(&digest) {
             continue;
         }
+        // Reports are files; a directory output is never uploaded
+        // (docs/design/quantification.md §3).
+        if tokio::fs::metadata(&path)
+            .await
+            .is_ok_and(|meta| meta.is_dir())
+        {
+            result.warnings.push(format!(
+                "report {path} is a directory, and only files are uploaded: it stays on this \
+                 machine only"
+            ));
+            continue;
+        }
         let uploaded = match tokio::fs::read(&path).await {
             Ok(bytes) => uploader.send(&digest, bytes).await,
             Err(error) => Err(format!("reading it failed: {error}")),
@@ -350,5 +362,36 @@ mod tests {
 
         assert_eq!(fake.lock().unwrap().count("upload"), 0);
         assert!(result.warnings[0].contains("upload limit"));
+    }
+
+    #[tokio::test]
+    async fn a_directory_report_stays_on_the_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let (fake, client) = client(Fake::new()).await;
+        let report_dir = dir.path().join("multiqc_data");
+        std::fs::create_dir(&report_dir).unwrap();
+        let entry = OutputFile {
+            sample: None,
+            path: report_dir.display().to_string(),
+            size: 0,
+            digest: digest_bytes(SHA, b"a tree"),
+        };
+        let mut result = result(
+            JobStatus::Succeeded,
+            vec![output(
+                "multiqc_1__data",
+                SemanticType::HtmlReport,
+                vec![entry],
+            )],
+        );
+
+        upload(&client, "job-1", 1, SHA, dir.path(), &mut result).await;
+
+        assert_eq!(fake.lock().unwrap().count("upload"), 0);
+        assert!(
+            result.warnings[0].contains("is a directory"),
+            "{:?}",
+            result.warnings
+        );
     }
 }

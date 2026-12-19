@@ -34,7 +34,7 @@ Run directory: `inputs/` (staged manifests), `work/` (Nextflow work dir), `resul
 - The trace is written with `raw = true` (times in milliseconds) and parsed by column name, never position.
 - Outputs are collected only when the job succeeded, so a partial result is never mistaken for a full one. A failed job still records every task, which separates "a task failed on its data" (a failed task, with the tool's own error in its log) from "Nextflow or the pipeline failed" (no failed task).
 - Output manifests use the same CSV format as input manifests, so one job's outputs feed the next job directly.
-- Directory outputs (e.g. MultiQC's `multiqc_data/`) aren't collected yet; none of today's ports is a directory. M3 adds them (quantification.md §3).
+- A directory output (a Salmon index or quantification) is collected as one entry whose digest is its tree's digest, and its size is the sum of its files (quantification.md §3). A symlink inside it is refused. A report port that yields a directory is skipped with a warning: only files are uploaded.
 
 Generated configs run task containers as the calling user (`docker.runOptions = '-u $(id -u):$(id -g)'`); with Docker's default of root, every file in `work/` belongs to root and the agent's user can't clean up.
 
