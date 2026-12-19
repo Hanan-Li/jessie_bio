@@ -28,6 +28,7 @@ use protocol::types::Cardinality;
 use tokio::fs;
 
 use crate::blobs::{BlobCache, BlobSource};
+use crate::references::{FetchError, ReferenceStore};
 use crate::stage::InputArg;
 
 /// A leased job, on disk and ready for [`crate::stage::stage`].
@@ -65,8 +66,14 @@ pub async fn prepare(
     lease: &LeaseResponse,
     cache: &BlobCache,
     source: &impl BlobSource,
+    references: &ReferenceStore,
 ) -> Result<PreparedJob, PrepareError> {
-    let manifests = check_lease(lease).map_err(PrepareError::BadLease)?;
+    // Checked first on the lease as sent, so a bad lease downloads nothing.
+    check_lease(lease).map_err(PrepareError::BadLease)?;
+    // Reference files are downloads (docs/design/quantification.md §2):
+    // fetch each into the store, and give the job its path on this machine.
+    let local = localize(lease, references).await?;
+    let manifests = check_lease(&local).map_err(PrepareError::BadLease)?;
 
     let dir = work_dir
         .join("jobs")
@@ -126,6 +133,29 @@ pub async fn prepare(
         inputs,
         run_dir,
     })
+}
+
+/// The lease with every downloaded input's URL replaced by its path in the
+/// reference store. A file whose content is wrong fails the same way on
+/// every attempt, so it counts as a bad lease; a network error might not.
+async fn localize(
+    lease: &LeaseResponse,
+    references: &ReferenceStore,
+) -> Result<LeaseResponse, PrepareError> {
+    let mut local = lease.clone();
+    for resolved in local.inputs.values_mut() {
+        for file in &mut resolved.files {
+            if !ReferenceStore::is_download(&file.uri) {
+                continue;
+            }
+            let path = references.get(file).await.map_err(|error| match error {
+                FetchError::WrongContent(why) => PrepareError::BadLease(vec![why]),
+                FetchError::Io(error) => PrepareError::Io(error),
+            })?;
+            file.uri = path.display().to_string();
+        }
+    }
+    Ok(local)
 }
 
 /// Check what can be checked without I/O, and build each input's
@@ -340,6 +370,12 @@ mod tests {
     use crate::stage;
 
     const SHA: HashAlgorithm = HashAlgorithm::Sha256;
+
+    /// A reference store in the job's temporary directory.
+    fn no_refs(work: &tempfile::TempDir) -> ReferenceStore {
+        ReferenceStore::for_tests(work.path().join("references"))
+    }
+
     fn file(sample: Option<&str>, uri: &Path) -> InputFile {
         InputFile {
             sample: sample.map(str::to_string),
@@ -400,7 +436,9 @@ mod tests {
         let (tree, interface, source) = project();
         let lease = lease(tree, interface, reads(data.path()));
 
-        let job = prepare(work.path(), &lease, &cache, &source).await.unwrap();
+        let job = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
+            .await
+            .unwrap();
 
         assert_eq!(
             job.dir,
@@ -443,11 +481,15 @@ mod tests {
         let cache = BlobCache::new(work.path().join("cache"));
         let (tree, interface, source) = project();
         let mut lease = lease(tree, interface, reads(data.path()));
-        prepare(work.path(), &lease, &cache, &source).await.unwrap();
+        prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
+            .await
+            .unwrap();
         let fetched = source.fetch_count();
 
         lease.lease.attempt = 2;
-        prepare(work.path(), &lease, &cache, &source).await.unwrap();
+        prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
+            .await
+            .unwrap();
 
         assert_eq!(source.fetch_count(), fetched);
     }
@@ -467,7 +509,7 @@ mod tests {
             },
         );
 
-        let err = prepare(work.path(), &lease, &cache, &source)
+        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
             .await
             .unwrap_err();
 
@@ -490,7 +532,7 @@ mod tests {
         let mut lease = lease(tree, interface, vec![file(None, Path::new("/data/x.fq"))]);
         lease.inputs.get_mut("fastqc_1__reads").unwrap().cardinality = Cardinality::PerDataset;
 
-        let err = prepare(work.path(), &lease, &cache, &source)
+        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
             .await
             .unwrap_err();
         assert!(
@@ -511,7 +553,7 @@ mod tests {
         interface.outputs.push(extra);
         let lease = lease(tree, interface, reads(data.path()));
 
-        let err = prepare(work.path(), &lease, &cache, &source)
+        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("differs from"), "{err}");
@@ -524,12 +566,68 @@ mod tests {
         let cache = BlobCache::new(work.path().join("cache"));
         let (tree, interface, source) = project();
         let lease = lease(tree, interface, reads(data.path()));
-        prepare(work.path(), &lease, &cache, &source).await.unwrap();
+        prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
+            .await
+            .unwrap();
 
-        let err = prepare(work.path(), &lease, &cache, &source)
+        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
             .await
             .unwrap_err();
         assert!(matches!(err, PrepareError::Io(_)));
         assert!(err.to_string().contains("already exists"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_download_input_reaches_the_job_as_a_path_in_the_store() {
+        use crate::references::testing::{BODY, server};
+        let (base, _) = server().await;
+        let work = tempfile::tempdir().unwrap();
+        let cache = BlobCache::new(work.path().join("cache"));
+        let refs = no_refs(&work);
+        let (tree, interface, source) = project();
+        let downloaded = InputFile {
+            sample: Some("gut".to_string()),
+            uri: format!("{base}/files/test.fa"),
+            digest: protocol::digest::digest_bytes(SHA, BODY),
+            size: BODY.len() as u64,
+        };
+        let lease = lease(tree, interface, vec![downloaded.clone(), downloaded]);
+
+        let job = prepare(work.path(), &lease, &cache, &source, &refs)
+            .await
+            .unwrap();
+
+        let manifest = std::fs::read_to_string(&job.inputs[0].manifest).unwrap();
+        let stored = work.path().join("references/sha256");
+        assert!(
+            manifest.contains(&format!("gut,{}", stored.display())),
+            "{manifest}"
+        );
+        assert!(!manifest.contains("http"), "{manifest}");
+        // lease.json keeps the lease as it was sent.
+        let sent = std::fs::read_to_string(job.dir.join("lease.json")).unwrap();
+        assert!(sent.contains(&base), "{sent}");
+    }
+
+    #[tokio::test]
+    async fn a_download_with_the_wrong_content_is_a_bad_lease() {
+        use crate::references::testing::{BODY, server};
+        let (base, _) = server().await;
+        let work = tempfile::tempdir().unwrap();
+        let cache = BlobCache::new(work.path().join("cache"));
+        let (tree, interface, source) = project();
+        let wrong = InputFile {
+            sample: Some("gut".to_string()),
+            uri: format!("{base}/files/test.fa"),
+            digest: protocol::digest::digest_bytes(SHA, b"something else"),
+            size: BODY.len() as u64,
+        };
+        let lease = lease(tree, interface, vec![wrong.clone(), wrong]);
+
+        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, PrepareError::BadLease(_)), "{err}");
     }
 }

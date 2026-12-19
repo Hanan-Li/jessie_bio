@@ -31,6 +31,7 @@ mod fake_server;
 mod hashing;
 mod job_dir;
 mod preflight;
+mod references;
 mod run;
 mod serve;
 mod stage;
@@ -50,6 +51,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::blobs::BlobCache;
 use crate::client::Client;
+use crate::references::ReferenceStore;
 use crate::run::{Outcome, StopReason};
 use crate::stage::{InputArg, StagedRun};
 
@@ -129,6 +131,10 @@ enum Command {
         /// The blob cache [default: ~/.cache/jessie-agent/blobs].
         #[arg(long)]
         cache_dir: Option<PathBuf>,
+        /// Downloaded reference genomes [default:
+        /// ~/.cache/jessie-agent/references].
+        #[arg(long)]
+        references_dir: Option<PathBuf>,
         /// Stub runs: modules' `stub:` blocks, Docker off.
         #[arg(long)]
         stub: bool,
@@ -197,6 +203,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             token,
             work_dir,
             cache_dir,
+            references_dir,
             stub,
         } => {
             if check(!stub).await != ExitCode::SUCCESS {
@@ -205,6 +212,10 @@ async fn main() -> anyhow::Result<ExitCode> {
             let cache_dir = match cache_dir {
                 Some(dir) => dir,
                 None => BlobCache::default_root()?,
+            };
+            let references_dir = match references_dir {
+                Some(dir) => dir,
+                None => ReferenceStore::default_root()?,
             };
             let config = serve::Config {
                 work_dir: std::path::absolute(&work_dir).context("resolving --work-dir")?,
@@ -215,11 +226,20 @@ async fn main() -> anyhow::Result<ExitCode> {
             let client = Client::new(&server, &token)?;
             let signals = serve::listen_for_signals()?;
             println!(
-                "serving jobs from {server}; work in {}, blob cache in {}",
+                "serving jobs from {server}; work in {}, blob cache in {}, references in {}",
                 config.work_dir.display(),
-                cache_dir.display()
+                cache_dir.display(),
+                references_dir.display()
             );
-            serve::serve(&client, &BlobCache::new(cache_dir), &config, signals).await?;
+            let references = ReferenceStore::new(references_dir)?;
+            serve::serve(
+                &client,
+                &BlobCache::new(cache_dir),
+                &references,
+                &config,
+                signals,
+            )
+            .await?;
             Ok(ExitCode::SUCCESS)
         }
     }

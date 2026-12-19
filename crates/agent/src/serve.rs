@@ -37,6 +37,7 @@ use tokio::sync::watch;
 use crate::blobs::BlobCache;
 use crate::client::{Client, HeartbeatOutcome, ResultOutcome};
 use crate::job_dir::{self, PrepareError};
+use crate::references::ReferenceStore;
 use crate::run::{self, StopReason};
 use crate::stage;
 use crate::uploads;
@@ -110,6 +111,7 @@ enum Command {
 pub async fn serve(
     client: &Client,
     cache: &BlobCache,
+    references: &ReferenceStore,
     config: &Config,
     mut signals: Signals,
 ) -> anyhow::Result<()> {
@@ -124,7 +126,7 @@ pub async fn serve(
         match polled {
             Ok(Some(lease)) => {
                 delay = POLL_MIN;
-                run_leased(client, cache, config, &signals, lease).await?;
+                run_leased(client, cache, references, config, &signals, lease).await?;
                 continue;
             }
             Ok(None) => {}
@@ -144,6 +146,7 @@ pub async fn serve(
 async fn run_leased(
     client: &Client,
     cache: &BlobCache,
+    references: &ReferenceStore,
     config: &Config,
     signals: &Signals,
     lease: LeaseResponse,
@@ -166,7 +169,10 @@ async fn run_leased(
         command_tx,
     ));
 
-    let result = run_job(client, cache, config, signals, &lease, command_rx).await;
+    let result = run_job(
+        client, cache, references, config, signals, &lease, command_rx,
+    )
+    .await;
     let result = match result {
         Ok(Some(result)) => result,
         Ok(None) => {
@@ -204,12 +210,13 @@ async fn run_leased(
 async fn run_job(
     client: &Client,
     cache: &BlobCache,
+    references: &ReferenceStore,
     config: &Config,
     signals: &Signals,
     lease: &LeaseResponse,
     mut commands: watch::Receiver<Command>,
 ) -> anyhow::Result<Option<JobResult>> {
-    let job = match job_dir::prepare(&config.work_dir, lease, cache, client).await {
+    let job = match job_dir::prepare(&config.work_dir, lease, cache, client, references).await {
         Ok(job) => job,
         // The lease contradicts itself: it fails the same way everywhere,
         // so it's a failure, not a retry.
@@ -508,6 +515,9 @@ printf 'nextflow %s' "$NXF_VER" > "$out/fastqc_1__html/gut/gut.html"
         fn start(&self) -> tokio::task::JoinHandle<anyhow::Result<()>> {
             let client = self.client.clone();
             let cache = BlobCache::new(self.config.work_dir.parent().unwrap().join("cache"));
+            let references = ReferenceStore::for_tests(
+                self.config.work_dir.parent().unwrap().join("references"),
+            );
             let config = Config {
                 work_dir: self.config.work_dir.clone(),
                 stub: self.config.stub,
@@ -515,7 +525,7 @@ printf 'nextflow %s' "$NXF_VER" > "$out/fastqc_1__html/gut/gut.html"
                 grace: self.config.grace,
             };
             let signals = self.signals.subscribe();
-            tokio::spawn(async move { serve(&client, &cache, &config, signals).await })
+            tokio::spawn(async move { serve(&client, &cache, &references, &config, signals).await })
         }
 
         fn signal(&self) {
