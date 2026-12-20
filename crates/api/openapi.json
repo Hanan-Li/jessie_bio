@@ -871,6 +871,36 @@
         }
       }
     },
+    "/api/templates": {
+      "get": {
+        "tags": [
+          "pipelines"
+        ],
+        "operationId": "list_templates",
+        "responses": {
+          "200": {
+            "description": "Every template, by id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/validate": {
       "post": {
         "tags": [
@@ -2983,6 +3013,55 @@
           },
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
+          }
+        }
+      },
+      "Template": {
+        "type": "object",
+        "description": "One template as the server holds it and the UI receives it.",
+        "required": [
+          "canvas",
+          "description",
+          "id",
+          "layout",
+          "name"
+        ],
+        "properties": {
+          "canvas": {
+            "$ref": "#/components/schemas/Canvas"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "The file name without `.json`: `rnaseq_quant`."
+          },
+          "layout": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateList": {
+        "type": "object",
+        "required": [
+          "templates"
+        ],
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Template"
+            }
           }
         }
       },

@@ -50,6 +50,7 @@ pub mod pipelines;
 pub mod queue;
 pub mod run_files;
 pub mod runs;
+pub mod templates;
 #[cfg(test)]
 mod testing;
 pub mod users;
@@ -95,6 +96,8 @@ pub struct AppState {
     pub files: FileStore,
     /// Signs links to run files (`links`, docs/design/reports.md §4).
     pub link_key: LinkKey,
+    /// Pipelines to start from (`templates`), read at startup.
+    pub templates: Arc<Vec<templates::Template>>,
 }
 
 pub fn app(state: AppState) -> Router {
@@ -107,6 +110,7 @@ pub fn app(state: AppState) -> Router {
         .merge(datasets::routes())
         .merge(compute::routes())
         .merge(runs::routes())
+        .merge(templates::routes())
         .merge(run_files::routes())
         .merge(openapi::routes())
         .with_state(state)

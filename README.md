@@ -35,6 +35,7 @@ crates/protocol/   formats shared by compiler, agent and API: job interfaces, ma
                    digests, job results, port types
 web/               the web UI: Next.js + TypeScript (docs/UX.md); talks to the API via /api
 nodes/             the node library: one directory per node version (spec, module, provenance)
+templates/         pipelines to start from: a canvas, its layout, a name and a description
 scripts/           dev.sh: run everything locally (database, API, agent, web UI) with demo data
                    stub-run.sh: compile the test canvas, lint it, stub-run it with the agent
                    dev-db.sh: start the development Postgres in Docker
@@ -153,7 +154,8 @@ curl localhost:8470/healthz
 
 On start it applies the database migrations, publishes the node library
 (refusing to start if `nodes/` changed a version that was already published),
-and starts the reaper, which every 10 seconds takes back the leases of agents
+loads the pipeline templates from `JESSIE_TEMPLATES` (default `templates`;
+refusing to start if one doesn't validate), and starts the reaper, which every 10 seconds takes back the leases of agents
 that went silent. Reports and logs that agents upload are stored by digest in
 `JESSIE_FILES_DIR` (default `data/files`, created if missing;
 docs/design/reports.md).
@@ -218,6 +220,7 @@ curl -s -X POST localhost:8470/api/runs/$RUN/cancel -H "$H"  # cancel it
 | `POST /api/validate` | Check a canvas without storing it; 422 lists every problem, typed by `code` |
 | `POST /api/pipelines` | Validate and store a canvas (plus an optional `layout` of node positions) as the next version of a named pipeline |
 | `GET /api/node-specs` | The palette: every published spec with typed ports; each output lists the inputs it can connect to |
+| `GET /api/templates` | Pipelines to start from: name, description, canvas and layout of each `templates/*.json` |
 | `GET /api/pipelines` | Pipelines, most recently saved first, with their latest version |
 | `GET /api/pipelines/{id}` | One pipeline and its versions, newest first |
 | `GET /api/pipeline-versions/{id}` | One version: canvas, layout, and the run inputs a launch must supply |

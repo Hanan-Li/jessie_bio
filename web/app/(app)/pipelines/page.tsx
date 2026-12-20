@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 import { PipelineList } from "./pipeline-list";
+import { TemplateList } from "./template-list";
 
 // The page itself is a Server Component with no data of its own: Next can
 // prerender its frame, and the list (a Client Component) fetches in the
@@ -23,6 +24,7 @@ export default function PipelinesPage() {
       <p className="mt-1 mb-6 text-sm text-muted-foreground">
         Each save makes a new version; runs always record the exact version they used.
       </p>
+      <TemplateList />
       <PipelineList />
     </div>
   );
