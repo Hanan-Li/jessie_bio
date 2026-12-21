@@ -81,6 +81,8 @@ fn load_node(dir: &Path) -> anyhow::Result<LibraryNode> {
         );
     }
 
+    check_either_reads(&spec)?;
+
     if let Execution::Reference { genomes } = &spec.execution {
         check_reference(&spec, genomes)?;
     } else {
@@ -196,6 +198,53 @@ fn check_reference(spec: &NodeSpec, genomes: &BTreeMap<String, GenomeEntry>) -> 
 /// (`image@sha256:…`), not only by tag: a tag can be moved to another
 /// image, and the cache and provenance rely on knowing exactly what ran
 /// (DESIGN.md §5.2, docs/design/quantification.md §6).
+/// FASTQ that takes either (docs/design/samplesheets.md §7) must be
+/// settled once the run's reads are known: an input from whatever feeds
+/// it, an output from the input it `follows`. So an open output needs a
+/// `follows`, and a `follows` must name an open input of the same
+/// cardinality.
+fn check_either_reads(spec: &NodeSpec) -> anyhow::Result<()> {
+    let either = SemanticType::Fastq { paired: None };
+    for port in &spec.inputs {
+        ensure!(
+            port.follows.is_none(),
+            "input `{}` can't have `follows`; only outputs can",
+            port.name
+        );
+        // A `many` input gathers several feeds, which could disagree.
+        ensure!(
+            !(port.many && port.ty == either),
+            "input `{}` is `many`, so it must say whether its reads are paired",
+            port.name
+        );
+    }
+    for port in &spec.outputs {
+        match &port.follows {
+            None => ensure!(
+                port.ty != either,
+                "output `{}` takes either paired or single-end reads, so it needs `follows`: the input it carries on",
+                port.name
+            ),
+            Some(name) => {
+                ensure!(
+                    port.ty == either,
+                    "output `{}` has `follows`, so its type must be FASTQ without `paired`",
+                    port.name
+                );
+                let input = spec.input(name);
+                ensure!(
+                    input.is_some_and(
+                        |input| input.ty == either && input.cardinality == port.cardinality
+                    ),
+                    "output `{}` follows `{name}`, which must be an input of FASTQ without `paired` and the same cardinality",
+                    port.name
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check_container_pinned(source: &str) -> anyhow::Result<()> {
     let containers: Vec<&str> = source
         .lines()
@@ -256,14 +305,17 @@ mod tests {
             ids,
             vec![
                 "fastp 0.1.0",
+                "fastp 0.2.0",
                 "fastqc 0.1.0",
                 "fastqc 0.2.0",
+                "fastqc 0.3.0",
                 "multiqc 0.1.0",
                 "multiqc 0.2.0",
                 "multiqc 0.3.0",
                 "reference_genome 0.1.0",
                 "salmon_index 0.1.0",
                 "salmon_quant 0.1.0",
+                "salmon_quant 0.2.0",
             ]
         );
     }
@@ -403,6 +455,88 @@ mod tests {
             TOOL_MODULE,
         );
         assert!(error_of(&root).contains("output `qc` can't be `many`"));
+    }
+
+    // ---- Reads that take either ----
+
+    fn either(name: &str) -> serde_json::Value {
+        serde_json::json!({ "name": name, "type": { "format": "fastq" }, "cardinality": "per_sample" })
+    }
+
+    fn load_ports(
+        inputs: serde_json::Value,
+        outputs: serde_json::Value,
+    ) -> anyhow::Result<Vec<LibraryNode>> {
+        let root = library_with(
+            "tool",
+            "1.0.0",
+            &spec_with_ports(inputs, outputs),
+            TOOL_MODULE,
+        );
+        load_library(root.path())
+    }
+
+    #[test]
+    fn accepts_an_output_that_follows_an_open_input() {
+        let mut output = either("trimmed");
+        output["follows"] = "reads".into();
+        let nodes = load_ports(
+            serde_json::json!([either("reads")]),
+            serde_json::json!([output]),
+        )
+        .unwrap();
+        assert_eq!(nodes[0].spec.outputs[0].follows.as_deref(), Some("reads"));
+    }
+
+    #[test]
+    fn an_open_output_needs_follows() {
+        let error = load_ports(
+            serde_json::json!([either("reads")]),
+            serde_json::json!([either("trimmed")]),
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("output `trimmed` takes either"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn follows_must_name_an_open_input() {
+        let mut output = either("trimmed");
+        output["follows"] = "nope".into();
+        let error = load_ports(
+            serde_json::json!([either("reads")]),
+            serde_json::json!([output.clone()]),
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("follows `nope`"), "{error:#}");
+
+        // An input that is already paired has nothing to pass on.
+        output["follows"] = "reads".into();
+        let paired = serde_json::json!({ "name": "reads", "type": { "format": "fastq", "paired": true },
+            "cardinality": "per_sample" });
+        let error =
+            load_ports(serde_json::json!([paired]), serde_json::json!([output])).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("follows `reads`"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_concrete_output_cannot_follow() {
+        let output = serde_json::json!({ "name": "trimmed", "type": { "format": "fastq", "paired": true },
+            "cardinality": "per_sample", "follows": "reads" });
+        let error = load_ports(
+            serde_json::json!([either("reads")]),
+            serde_json::json!([output]),
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("its type must be FASTQ without `paired`"),
+            "{error:#}"
+        );
     }
 
     // ---- Reference steps ----

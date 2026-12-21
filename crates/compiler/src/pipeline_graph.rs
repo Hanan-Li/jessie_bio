@@ -33,6 +33,12 @@ impl PipelineGraph {
         PipelineGraph { graph }
     }
 
+    /// Take the graph back out, for this crate's own passes that change it
+    /// and then rebuild a `PipelineGraph` (settling reads, `resolve.rs`).
+    pub(crate) fn into_graph(self) -> StableDiGraph<GraphNode, GraphEdge> {
+        self.graph
+    }
+
     /// Read-only access to the graph. A shared reference (`&`) lets callers
     /// run any petgraph query but never add or remove nodes or edges.
     pub fn graph(&self) -> &StableDiGraph<GraphNode, GraphEdge> {

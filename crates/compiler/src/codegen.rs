@@ -277,7 +277,16 @@ fn groovy_string(text: &str) -> String {
 /// Other data needs only `id`.
 fn manifest_channel(name: &str, cardinality: Cardinality, ty: &SemanticType) -> Vec<String> {
     let meta = match ty {
-        SemanticType::Fastq { paired } => format!("[id: sample, single_end: {}]", !paired),
+        SemanticType::Fastq {
+            paired: Some(paired),
+        } => {
+            format!("[id: sample, single_end: {}]", !paired)
+        }
+        // Not settled (an exported project, run without a dataset in mind):
+        // a sample with one file is single-end.
+        SemanticType::Fastq { paired: None } => {
+            "[id: sample, single_end: files.size() == 1]".to_string()
+        }
         _ => "[id: sample]".to_string(),
     };
     let head = vec![
@@ -343,6 +352,7 @@ mod tests {
     use crate::execution_plan::testing::{
         generic_registry, job_ids, many_registry, params_registry, plan,
     };
+    use crate::pipeline_graph::PipelineGraph;
     use crate::spec::test_registry;
     use crate::validate::validate;
 
@@ -505,6 +515,42 @@ mod tests {
         let project = plan.nextflow_project(JobId(0), &registry).unwrap();
 
         assert_matches_expected(&project, "rnaseq_quant");
+    }
+
+    /// The Standard RNA-seq template's steps, which take paired or
+    /// single-end reads (docs/design/samplesheets.md §7).
+    fn rnaseq_either() -> PipelineGraph {
+        let canvas =
+            Canvas::from_json(include_str!("../testdata/rnaseq_either.canvas.json")).unwrap();
+        validate(&canvas, &test_registry()).unwrap()
+    }
+
+    #[test]
+    fn rnaseq_settled_with_single_end_reads() {
+        // What launch does with a single-end dataset: every step's meta
+        // says single_end: true, from the manifest on.
+        let reads = BTreeMap::from([("fastp_1__reads".to_string(), false)]);
+        let pipeline = rnaseq_either().resolve_reads(&reads).unwrap();
+        let plan = ExecutionPlan::build(pipeline);
+
+        let project = plan.nextflow_project(JobId(0), &test_registry()).unwrap();
+
+        assert_matches_expected(&project, "rnaseq_single_end");
+    }
+
+    #[test]
+    fn rnaseq_not_settled_counts_files_per_sample() {
+        // Exported without a dataset: the generated code works it out
+        // from how many files each sample has.
+        let plan = ExecutionPlan::build(rnaseq_either());
+
+        let project = plan.nextflow_project(JobId(0), &test_registry()).unwrap();
+
+        assert!(
+            project.files["main.nf"].contains("single_end: files.size() == 1"),
+            "{}",
+            project.files["main.nf"]
+        );
     }
 
     #[test]

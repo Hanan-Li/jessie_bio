@@ -611,6 +611,14 @@ export interface components {
         }
       | {
           /** @enum {string} */
+          code: "reads_dont_fit";
+          from: string;
+          given: string;
+          needed: string;
+          to: string;
+        }
+      | {
+          /** @enum {string} */
           code: "inputs_on_different_agents";
           job: number;
         };
@@ -981,7 +989,7 @@ export interface components {
       | {
           /** @enum {string} */
           format: "fastq";
-          paired: boolean;
+          paired?: boolean | null;
         }
       | {
           /** @enum {string} */
@@ -1121,6 +1129,12 @@ export interface components {
         };
     SpecPort: {
       cardinality: components["schemas"]["Cardinality"];
+      /**
+       * @description On an output of FASTQ that takes either: the input whose paired or
+       *     single-end reads it passes on (docs/design/samplesheets.md §7).
+       *     `null` everywhere else.
+       */
+      follows: string | null;
       /**
        * @description An input that takes any number of edges (MultiQC's), not at most
        *     one (docs/design/quantification.md §4). Always false on outputs.

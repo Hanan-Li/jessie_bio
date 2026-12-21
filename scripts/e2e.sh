@@ -279,4 +279,28 @@ while IFS=$'\t' read -r path digest; do
         || fail "the scan recorded $digest for $path"
 done < <(jq -r '.scan.files[] | [.path, .digest] | @tsv' <<< "$inventory")
 
+echo "== single-end reads through the Standard RNA-seq template (docs/design/samplesheets.md §7)"
+# Its steps take paired or single-end reads; launch settles them from the
+# dataset. (After the scan above, which expects only the paired files.)
+mkdir "$work/data/single"
+for sample in S1 S2; do
+    echo "@$sample single" > "$work/data/single/$sample.fastq"
+done
+single=$(JESSIE_API="$api_url" "$repo/scripts/register-dataset.sh" \
+    --name "e2e single-end" --agent "$agent_id" \
+    "S1=$work/data/single/S1.fastq" "S2=$work/data/single/S2.fastq" 2> /dev/null)
+template_version=$(post /api/pipelines \
+    "$(jq '{name: "e2e template", canvas: .canvas}' "$repo/templates/rnaseq_quant.json")" \
+    | jq -r .pipeline_version_id)
+run=$(post /api/runs "$(jq -n --arg pv "$template_version" --arg env "$env_id" --arg ds "$single" \
+    '{pipeline_version_id: $pv, compute_env: $env, inputs: {fastp_1__reads: $ds}}')" \
+    | jq -r .run_id)
+wait_for_run "$run"
+[ "$state" = succeeded ] || fail "the single-end run ended $state: $(jq -c '.jobs' <<< "$status")"
+tasks=$(jq '[.jobs[].tasks[] | select(.status == "completed")] | length' <<< "$status")
+[ "$tasks" -eq 8 ] || fail "expected 8 completed single-end tasks, found $tasks"
+# fastp wrote one trimmed file per sample, not a pair.
+trimmed=$(jq '[.jobs[].outputs[] | select(.name == "fastp_1__reads")] | length' <<< "$status")
+[ "$trimmed" -eq 2 ] || fail "expected one trimmed file per sample, found $trimmed"
+
 echo "e2e OK"

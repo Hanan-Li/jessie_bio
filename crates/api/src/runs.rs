@@ -23,7 +23,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use compiler::canvas::Canvas;
 use compiler::execution_plan::{ExecutionPlan, JobId, JobKind as PlanJobKind};
+use compiler::resolve::ReadsIn;
 use compiler::spec::RemoteFile;
+use compiler::validate::ValidationError;
 use protocol::blob::BlobRef;
 use protocol::digest::{Digest, HashAlgorithm};
 use protocol::job::JobInput;
@@ -123,6 +125,17 @@ enum LaunchProblem {
     },
 
     #[error(
+        "`{to}` takes {needed} reads, but with these datasets `{from}` gives it {given} reads; \
+         pick a dataset of {needed} reads, or a version of the step that takes either"
+    )]
+    ReadsDontFit {
+        from: String,
+        to: String,
+        given: String,
+        needed: String,
+    },
+
+    #[error(
         "job {job}'s datasets are on different agents, and no agent can reach them all; \
          register them on one agent"
     )]
@@ -155,6 +168,51 @@ struct Dataset {
     compute_env: String,
     /// In sample order, then each sample's files in order.
     files: Vec<(String, InputFile)>,
+}
+
+impl Dataset {
+    /// `Some(true)` when every sample has two files (a pair), `Some(false)`
+    /// when every sample has one, `None` for a mix (the file-count check
+    /// reports that) or no files.
+    fn paired(&self) -> Option<bool> {
+        let mut per_sample: BTreeMap<&str, usize> = BTreeMap::new();
+        for (sample, _) in &self.files {
+            *per_sample.entry(sample).or_default() += 1;
+        }
+        let counts: BTreeSet<usize> = per_sample.into_values().collect();
+        match counts.into_iter().collect::<Vec<_>>().as_slice() {
+            [2] => Some(true),
+            [1] => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// A step that only takes pairs (or only single-end reads) fed the other
+/// kind by these datasets, as a launch problem. Other validation errors
+/// can't appear here: the canvas passed validation in step 2, and settling
+/// reads only ever finds type mismatches.
+fn reads_dont_fit(error: ValidationError) -> Option<LaunchProblem> {
+    let ValidationError::TypeMismatch {
+        from,
+        to,
+        output: SemanticType::Fastq {
+            paired: Some(given),
+        },
+        input: SemanticType::Fastq {
+            paired: Some(needed),
+        },
+    } = error
+    else {
+        return None;
+    };
+    let kind = |paired: bool| if paired { "paired" } else { "single-end" }.to_string();
+    Some(LaunchProblem::ReadsDontFit {
+        from,
+        to,
+        given: kind(given),
+        needed: kind(needed),
+    })
 }
 
 #[utoipa::path(
@@ -191,8 +249,10 @@ async fn launch(
     let pipeline = pipelines::check(&canvas, &state.registry)?;
 
     // 3. Plan. Analysis jobs have no agent able to run them yet, so they
-    //    are refused here rather than queued forever.
-    let plan = ExecutionPlan::build(pipeline);
+    //    are refused here rather than queued forever. Segmenting doesn't
+    //    depend on whether reads are paired, so this plan names the run
+    //    inputs; step 6 plans again once the datasets settle the reads.
+    let plan = ExecutionPlan::build(pipeline.clone());
     let graph = plan.pipeline().graph();
     let mut problems = Vec::new();
     for job in plan.jobs() {
@@ -220,9 +280,6 @@ async fn launch(
 
     // 4. Match the request's inputs to the plan's run inputs: the input
     //    ports nothing on the canvas feeds.
-    let interfaces: Vec<_> = (0..plan.jobs().len())
-        .map(|index| plan.interface(JobId(index)))
-        .collect();
     let run_inputs = pipelines::run_inputs(&plan);
     for input in run_inputs.keys() {
         if !request.inputs.contains_key(input) {
@@ -239,8 +296,11 @@ async fn launch(
         }
     }
 
-    // 5. Resolve each input's dataset to files.
+    // 5. Resolve each input's dataset to files, and note whether its
+    //    reads are paired.
     let mut resolved: BTreeMap<String, (ResolvedInput, Uuid)> = BTreeMap::new();
+    let mut datasets: BTreeMap<String, Dataset> = BTreeMap::new();
+    let mut reads = ReadsIn::new();
     for (name, &dataset_id) in &request.inputs {
         let Some(input) = run_inputs.get(name.as_str()) else {
             continue; // reported above
@@ -260,14 +320,43 @@ async fn launch(
                 compute_env: request.compute_env.clone(),
             });
         }
-        problems.extend(check_file_counts(name, input, &dataset));
+        if let (SemanticType::Fastq { .. }, Some(paired)) = (&input.ty, dataset.paired()) {
+            reads.insert(name.clone(), paired);
+        }
         resolved.insert(
             name.clone(),
-            (resolve(input.cardinality, dataset.files), dataset.agent_id),
+            (
+                resolve(input.cardinality, dataset.files.clone()),
+                dataset.agent_id,
+            ),
         );
+        datasets.insert(name.clone(), dataset);
     }
 
-    // 6. Each job runs where its datasets are (outputs and inputs stay on
+    // 6. Settle steps that take paired or single-end reads from the
+    //    datasets (docs/design/samplesheets.md §7), and plan again with
+    //    the settled types: job interfaces and generated code must say
+    //    which. Then each dataset must have the file count its now
+    //    settled input needs.
+    let pipeline = match pipeline.resolve_reads(&reads) {
+        Ok(pipeline) => pipeline,
+        Err(errors) => {
+            problems.extend(errors.into_iter().filter_map(reads_dont_fit));
+            return Err(invalid_launch(&problems));
+        }
+    };
+    let plan = ExecutionPlan::build(pipeline);
+    let interfaces: Vec<_> = (0..plan.jobs().len())
+        .map(|index| plan.interface(JobId(index)))
+        .collect();
+    let run_inputs = pipelines::run_inputs(&plan);
+    for (name, dataset) in &datasets {
+        if let Some(input) = run_inputs.get(name.as_str()) {
+            problems.extend(check_file_counts(name, input, dataset));
+        }
+    }
+
+    // 7. Each job runs where its datasets are (outputs and inputs stay on
     //    agents' disks in P0c, docs/design/protocol.md §5): its `pinned_agent`.
     //    Reference files are downloads any agent can fetch
     //    (docs/design/quantification.md §2), so they pin nothing.
@@ -295,7 +384,7 @@ async fn launch(
     }
     let algorithm = algorithm.expect("a missing compute environment is a problem above");
 
-    // 7. One transaction: every job's project (blobs and tree), the run,
+    // 8. One transaction: every job's project (blobs and tree), the run,
     //    its jobs and their dependencies, and which dataset fed which
     //    input. Module blobs are usually stored already (by the node
     //    library at startup, or an earlier launch); storing skips them.
@@ -409,7 +498,11 @@ fn check_file_counts(name: &str, input: &JobInput, dataset: &Dataset) -> Vec<Lau
     else {
         return Vec::new();
     };
-    let expected = if *paired { 2 } else { 1 };
+    // An input still open here had no dataset to settle it: nothing to count.
+    let Some(paired) = *paired else {
+        return Vec::new();
+    };
+    let expected = if paired { 2 } else { 1 };
     let mut per_sample: BTreeMap<&str, usize> = BTreeMap::new();
     for (sample, _) in &dataset.files {
         *per_sample.entry(sample).or_default() += 1;
@@ -420,7 +513,7 @@ fn check_file_counts(name: &str, input: &JobInput, dataset: &Dataset) -> Vec<Lau
         .map(|(sample, found)| LaunchProblem::WrongFileCount {
             input: name.to_string(),
             sample: sample.to_string(),
-            ty: if *paired {
+            ty: if paired {
                 "paired reads"
             } else {
                 "single-end reads"

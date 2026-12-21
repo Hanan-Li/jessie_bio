@@ -131,6 +131,10 @@ struct PortView {
     /// An input that takes any number of edges (MultiQC's), not at most
     /// one (docs/design/quantification.md §4). Always false on outputs.
     many: bool,
+    /// On an output of FASTQ that takes either: the input whose paired or
+    /// single-end reads it passes on (docs/design/samplesheets.md §7).
+    /// `null` everywhere else.
+    follows: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -250,6 +254,7 @@ fn port_view(port: &PortSpec) -> PortView {
         ty: port.ty.clone(),
         cardinality: port.cardinality,
         many: port.many,
+        follows: port.follows.clone(),
     }
 }
 
@@ -280,14 +285,17 @@ mod tests {
             names,
             [
                 "fastp 0.1.0",
+                "fastp 0.2.0",
                 "fastqc 0.1.0",
                 "fastqc 0.2.0",
+                "fastqc 0.3.0",
                 "multiqc 0.1.0",
                 "multiqc 0.2.0",
                 "multiqc 0.3.0",
                 "reference_genome 0.1.0",
                 "salmon_index 0.1.0",
                 "salmon_quant 0.1.0",
+                "salmon_quant 0.2.0",
             ]
         );
         let spec = |name: &str| &specs[names.iter().position(|n| n == name).unwrap()];
@@ -299,7 +307,8 @@ mod tests {
                 "name": "reads",
                 "type": { "format": "fastq", "paired": true },
                 "cardinality": "per_sample",
-                "many": false
+                "many": false,
+                "follows": null
             })
         );
         // FastQC's zip (a QC report) feeds every MultiQC; its HTML report
@@ -340,6 +349,22 @@ mod tests {
             "fullnames is a yes/no setting"
         );
         assert_eq!(spec("multiqc 0.3.0")["inputs"][0]["many"], true);
+        // fastp 0.2.0 takes either kind of reads and passes the same kind
+        // on, so its reads may feed a step that takes pairs (launch
+        // settles it) as well as one that takes either.
+        let fastp = spec("fastp 0.2.0");
+        assert_eq!(fastp["inputs"][0]["type"], json!({ "format": "fastq" }));
+        let trimmed = &fastp["outputs"][0];
+        assert_eq!(trimmed["follows"], "reads");
+        let feeds: Vec<String> = trimmed["connects_to"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|port| format!("{} {}", port["spec"], port["version"]).replace('"', ""))
+            .collect();
+        assert!(feeds.contains(&"fastqc 0.2.0".to_string()), "{feeds:?}");
+        assert!(feeds.contains(&"fastqc 0.3.0".to_string()), "{feeds:?}");
+        assert!(fastp["inputs"][0]["follows"].is_null());
         // The Reference step: its own class, no inputs, a genome dropdown
         // with labels and no flag.
         let reference = spec("reference_genome 0.1.0");

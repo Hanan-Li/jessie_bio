@@ -117,6 +117,14 @@ function problemInWords(detail: LaunchProblemDetail): string {
       return "Some inputs are on different agents, and one step needs them together. Register them on one agent.";
     case "unknown_compute_env":
       return "That compute environment no longer exists. Choose another.";
+    case "reads_dont_fit": {
+      // "fastqc_1.reads" → "fastqc_1": the step, as the canvas names it.
+      const step = detail.to.split(".")[0];
+      return (
+        `${step} takes ${detail.needed} reads, but with the chosen dataset it gets ${detail.given} reads. ` +
+        `Choose a dataset of ${detail.needed} reads, or use a version of ${step} that takes either.`
+      );
+    }
     case "analysis_not_supported":
       return `${detail.node} can't run yet: analysis steps aren't supported.`;
     default:

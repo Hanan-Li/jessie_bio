@@ -24,7 +24,12 @@ export function typeInWords(type: SemanticType, cardinality?: Cardinality): stri
   const parts = [formatName(type)];
   // The type is a union, one shape per format: checking `format` narrows
   // it, so `paired` is only read where it exists.
-  if (type.format === "fastq") parts.push(type.paired ? "paired" : "single-end");
+  if (type.format === "fastq") {
+    // No `paired` (or `null`): a step that takes either; the dataset
+    // decides when the run is launched (docs/design/samplesheets.md §7).
+    if (type.paired == null) parts.push("paired or single-end");
+    else parts.push(type.paired ? "paired" : "single-end");
+  }
   if (type.format === "bam") {
     if (type.sorted) parts.push("sorted");
     if (type.indexed) parts.push("indexed");
