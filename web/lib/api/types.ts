@@ -75,7 +75,7 @@ export type DatasetSummary = Schemas["DatasetSummary"];
 export type DatasetList = Schemas["DatasetList"];
 
 /** A file of a sample, as registered: where it is on the agent's disk. */
-export type DatasetFile = Schemas["FileView"];
+export type DatasetFile = Schemas["DatasetFileView"];
 /** A run that used the dataset, and as which run input. */
 export type DatasetRunUse = Schemas["RunUse"];
 /** `GET /api/datasets/{id}`. Runs newest first. */

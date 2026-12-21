@@ -45,6 +45,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/datasets/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The samplesheet builder's live problems list: every check that create
+     *     makes, without creating anything (samplesheets.md §5). Always `200`,
+     *     errors or not: the request itself was fine.
+     */
+    post: operations["check_dataset"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/datasets/{id}": {
     parameters: {
       query?: never;
@@ -379,9 +400,25 @@ export interface components {
       /** Format: uuid */
       run_id: string;
     };
+    /** @description What's wrong (stops create) and what looks wrong (doesn't). */
+    DatasetCheck: {
+      errors: string[];
+      warnings: string[];
+    };
     DatasetCreated: {
       /** Format: uuid */
       dataset_id: string;
+    };
+    DatasetFileView: {
+      digest: string;
+      /**
+       * Format: uuid
+       * @description The FileRecord it came from; `null` for a file registered by path.
+       */
+      file_id: string | null;
+      /** Format: int64 */
+      size: number;
+      uri: string;
     };
     DatasetList: {
       datasets: components["schemas"]["DatasetSummary"][];
@@ -411,6 +448,8 @@ export interface components {
       total_size: number;
     };
     DatasetView: {
+      /** @description Metadata column names, in grid order. */
+      columns: string[];
       created_at: string;
       /** Format: uuid */
       id: string;
@@ -421,7 +460,7 @@ export interface components {
        *     UX §4.6).
        */
       runs: components["schemas"]["RunUse"][];
-      /** @description By sample name, each with its files in order (R1 before R2). */
+      /** @description In grid order, each with its files in order (R1 before R2). */
       samples: components["schemas"]["SampleView"][];
     };
     /** @description `<algorithm>:<hex>`, e.g. `sha256:ba78…` */
@@ -442,12 +481,6 @@ export interface components {
       details: unknown;
       /** @description For people; may change wording at any time. */
       message: string;
-    };
-    FileView: {
-      digest: string;
-      /** Format: int64 */
-      size: number;
-      uri: string;
     };
     InventoryCreated: {
       /** Format: uuid */
@@ -630,8 +663,11 @@ export interface components {
       compute_env: string;
     };
     NewDataset: {
+      /** @description Metadata column names, in the order the grid shows them. */
+      columns?: string[];
       location: components["schemas"]["NewDatasetLocation"];
       name: string;
+      /** @description In the order the grid shows them. */
       samples: components["schemas"]["NewSample"][];
     };
     /**
@@ -642,16 +678,21 @@ export interface components {
       /** Format: uuid */
       agent_id: string;
     };
-    NewFile: {
-      /**
-       * @description Parsed while reading the body: a malformed digest is refused before
-       *     the handler runs.
-       */
-      digest: components["schemas"]["Digest"];
-      /** Format: int64 */
-      size: number;
-      uri: string;
-    };
+    /**
+     * @description `untagged`: serde tries each variant in turn and takes the first whose
+     *     fields fit, so the JSON needs no `"kind"` field.
+     */
+    NewFile:
+      | {
+          /** Format: uuid */
+          file_id: string;
+        }
+      | {
+          digest: components["schemas"]["Digest"];
+          /** Format: int64 */
+          size: number;
+          uri: string;
+        };
     NewInventory: {
       /** Format: uuid */
       agent_id: string;
@@ -665,7 +706,12 @@ export interface components {
       root: string;
     };
     NewSample: {
+      /** @description One (single-end) or two (paired: R1, then R2). */
       files: components["schemas"]["NewFile"][];
+      /** @description A value for each column; a column left out is an empty cell. */
+      metadata?: {
+        [key: string]: string;
+      };
       sample: string;
     };
     /** @description One box on the canvas: an instance of a node spec with its parameter values. */
@@ -760,6 +806,18 @@ export interface components {
       x: number;
       /** Format: double */
       y: number;
+    };
+    ProposedSampleView: {
+      file_ids: string[];
+      sample: string;
+    };
+    ProposedView: {
+      /** @description Files in no sample: in a paired scan, those without a mate. */
+      left_out: string[];
+      /** @description In name order; each with one file (single-end) or two (R1, R2). */
+      samples: components["schemas"]["ProposedSampleView"][];
+      /** @description Why files were left out or samples renamed. */
+      warnings: string[];
     };
     RunDataset: {
       /** Format: uuid */
@@ -876,14 +934,36 @@ export interface components {
       state: components["schemas"]["RunState"];
     };
     SampleView: {
-      files: components["schemas"]["FileView"][];
+      files: components["schemas"]["DatasetFileView"][];
+      /** @description A value for each column that has one; empty cells are left out. */
+      metadata: {
+        [key: string]: string;
+      };
       sample: string;
     };
     ScanView: {
       /** @description In the order the agent found them. */
-      files: components["schemas"]["FileView"][];
+      files: components["schemas"]["ScannedFileView"][];
+      /**
+       * @description Samples suggested from the file names (`samplesheet::propose`):
+       *     where the samplesheet builder's grid starts.
+       */
+      proposed: components["schemas"]["ProposedView"];
       /** @description The scan stopped early (too many files, or folders too deep). */
       truncated: boolean;
+    };
+    /**
+     * @description A FileRecord: a file an agent found and hashed. Datasets made in the
+     *     samplesheet builder point at these by id.
+     */
+    ScannedFileView: {
+      digest: string;
+      /** Format: uuid */
+      file_id: string;
+      /** @description Absolute, on the agent's machine. */
+      path: string;
+      /** Format: int64 */
+      size: number;
     };
     /**
      * @description What kind of data flows through a port: a format plus its qualifiers.
@@ -1314,8 +1394,50 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description `invalid_dataset`: an unknown agent, no samples, or a repeated sample or file */
+      /** @description `invalid_dataset`: every error `POST /api/datasets/check` would list */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_dataset: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewDataset"];
+      };
+    };
+    responses: {
+      /** @description Errors stop create; warnings don't */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatasetCheck"];
+        };
+      };
+      /** @description The request isn't shaped right */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description No development token, or a wrong one */
+      401: {
         headers: {
           [name: string]: unknown;
         };
