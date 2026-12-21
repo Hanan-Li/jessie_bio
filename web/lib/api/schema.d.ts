@@ -61,6 +61,42 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/inventories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ask an agent to browse or scan a folder. The answer comes later: poll
+     *     `GET /api/inventories/{id}`.
+     */
+    post: operations["create_inventory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/inventories/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["inventory"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/node-specs": {
     parameters: {
       query?: never;
@@ -277,6 +313,13 @@ export interface components {
       agent_version: string | null;
       /** @description The jobs it holds a lease on right now ("Busy" in the UI). */
       current_jobs: components["schemas"]["CurrentJob"][];
+      /**
+       * @description The folders it may read data from, as it last reported them
+       *     (docs/design/samplesheets.md §2). `null` until it asks for
+       *     inventory work: an agent older than the samplesheet builder never
+       *     does, and can't be asked to browse.
+       */
+      data_roots: string[] | null;
       /** Format: uuid */
       id: string;
       last_seen_at: string | null;
@@ -406,6 +449,41 @@ export interface components {
       size: number;
       uri: string;
     };
+    InventoryCreated: {
+      /** Format: uuid */
+      inventory_id: string;
+    };
+    /**
+     * @description `InventoryKind` for the OpenAPI description: the protocol crate knows
+     *     nothing about utoipa, so the API has its own copy and converts.
+     * @enum {string}
+     */
+    InventoryKind: "browse" | "scan";
+    /**
+     * @description Where a request is. `queued` and `leased` both read "working" in the
+     *     UI; the difference is whether the agent has picked it up yet.
+     * @enum {string}
+     */
+    InventoryState: "queued" | "leased" | "done" | "failed";
+    /** @description What the UI polls while the agent works, and then shows. */
+    InventoryView: {
+      /** Format: uuid */
+      agent_id: string;
+      created_at: string;
+      /** @description Why it failed, for the scientist. */
+      error: string | null;
+      finished_at: string | null;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["InventoryKind"];
+      listing: components["schemas"]["ListingView"] | null;
+      path: string;
+      /** @description From the agent's heartbeats, e.g. "hashing 14 of 48 files". */
+      progress: string | null;
+      root: string;
+      scan: components["schemas"]["ScanView"] | null;
+      state: components["schemas"]["InventoryState"];
+    };
     /**
      * @description A job's state (docs/design/control-plane.md §1, "Job states"). Stored as text; this enum
      *     is how Rust code names the states, so a typo is a compile error rather
@@ -525,6 +603,20 @@ export interface components {
        */
       url: string;
     };
+    ListedFileView: {
+      name: string;
+      /** Format: int64 */
+      size: number;
+    };
+    /** @description One folder's contents (protocol's `Listing`, described for OpenAPI). */
+    ListingView: {
+      /** @description FASTQ files only, sorted by name. */
+      files: components["schemas"]["ListedFileView"][];
+      /** @description Names, sorted. */
+      folders: string[];
+      /** @description The folder had more entries than an agent lists; some are missing. */
+      truncated: boolean;
+    };
     /**
      * @description Where a dataset's files are, as the UI shows it: the agent, and the
      *     compute environment that agent belongs to. Launch only accepts a
@@ -559,6 +651,18 @@ export interface components {
       /** Format: int64 */
       size: number;
       uri: string;
+    };
+    NewInventory: {
+      /** Format: uuid */
+      agent_id: string;
+      kind: components["schemas"]["InventoryKind"];
+      /**
+       * @description A folder inside `root`, relative to it, `/`-separated; empty for the
+       *     root itself.
+       */
+      path?: string;
+      /** @description One of the agent's `data_roots` (`GET /api/compute-envs`). */
+      root: string;
     };
     NewSample: {
       files: components["schemas"]["NewFile"][];
@@ -774,6 +878,12 @@ export interface components {
     SampleView: {
       files: components["schemas"]["FileView"][];
       sample: string;
+    };
+    ScanView: {
+      /** @description In the order the agent found them. */
+      files: components["schemas"]["FileView"][];
+      /** @description The scan stopped early (too many files, or folders too deep). */
+      truncated: boolean;
     };
     /**
      * @description What kind of data flows through a port: a format plus its qualifiers.
@@ -1254,6 +1364,105 @@ export interface operations {
         };
       };
       /** @description No such dataset */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_inventory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewInventory"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InventoryCreated"];
+        };
+      };
+      /** @description The request isn't shaped right */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description No development token, or a wrong one */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description `agent_cannot_browse`: the agent has never polled for inventory work (it is too old, or has never connected) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description `invalid_inventory`: an unknown agent, a root that isn't one of its data roots, or a path that leaves the root */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  inventory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The inventory request */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InventoryView"];
+        };
+      };
+      /** @description No development token, or a wrong one */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description No such request */
       404: {
         headers: {
           [name: string]: unknown;

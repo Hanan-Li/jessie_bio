@@ -61,6 +61,11 @@ struct AgentView {
     /// What the agent reported on its last poll; `null` until it connects.
     agent_version: Option<String>,
     last_seen_at: Option<String>,
+    /// The folders it may read data from, as it last reported them
+    /// (docs/design/samplesheets.md §2). `null` until it asks for
+    /// inventory work: an agent older than the samplesheet builder never
+    /// does, and can't be asked to browse.
+    data_roots: Option<Vec<String>>,
     /// Decided here, with the database's clock, so a browser with a wrong
     /// clock can't misreport an agent.
     #[sqlx(try_from = "String")]
@@ -130,7 +135,7 @@ async fn list_compute_envs(
     let mut agents: Vec<AgentView> = sqlx::query_as(concat!(
         "SELECT a.id, a.name, a.compute_env, a.agent_version, ",
         rfc3339!("a.last_seen_at"),
-        " AS last_seen_at,
+        " AS last_seen_at, a.data_roots,
          CASE
              WHEN a.last_seen_at > now() - $1 * interval '1 second'
                   OR EXISTS (SELECT 1 FROM jobs j WHERE j.agent_id = a.id

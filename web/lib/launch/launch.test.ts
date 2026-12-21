@@ -26,6 +26,7 @@ function agent(status: AgentView["status"]): AgentView {
     name: status,
     agent_version: null,
     last_seen_at: null,
+    data_roots: null,
     status,
     current_jobs: [],
   };

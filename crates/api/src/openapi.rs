@@ -25,7 +25,8 @@ use utoipa::{Modify, OpenApi};
 
 use crate::error::ErrorBody;
 use crate::{
-    AppState, compute, datasets, export, node_specs, pipelines, run_files, runs, templates,
+    AppState, compute, datasets, export, inventory, node_specs, pipelines, run_files, runs,
+    templates,
 };
 
 pub fn routes() -> axum::Router<AppState> {
@@ -70,7 +71,8 @@ impl Modify for DevToken {
 }
 
 /// Request bodies, where an `Option` field may be left out.
-const REQUEST_SCHEMAS: [&str; 11] = [
+const REQUEST_SCHEMAS: [&str; 12] = [
+    "NewInventory",
     "ValidateRequest",
     "CreatePipeline",
     "NewDataset",
@@ -120,6 +122,7 @@ pub fn description() -> utoipa::openapi::OpenApi {
         pipelines::Docs::openapi(),
         export::Docs::openapi(),
         datasets::Docs::openapi(),
+        inventory::Docs::openapi(),
         compute::Docs::openapi(),
         runs::Docs::openapi(),
         run_files::Docs::openapi(),
@@ -177,6 +180,8 @@ mod tests {
                 "/api/compute-envs",
                 "/api/datasets",
                 "/api/datasets/{id}",
+                "/api/inventories",
+                "/api/inventories/{id}",
                 "/api/node-specs",
                 "/api/pipeline-versions/{id}",
                 "/api/pipeline-versions/{id}/export",
