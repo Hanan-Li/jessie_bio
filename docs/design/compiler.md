@@ -121,3 +121,5 @@ process {
 ## 5. Sample metadata
 
 *Decided 2026-12-09 (P1 review).* Each sample in a dataset carries metadata columns (condition, replicate, batch, …), entered in the samplesheet builder (DESIGN.md §3.5). The compiler puts them into each sample's `meta` map, together with `single_end`, which it knows from `Fastq { paired }` and which fastp and Salmon need (DESIGN.md §12; how, in quantification.md §5). Nodes that compare groups, such as DESeq2, take the comparison as a parameter chosen from the dataset's columns ("compare *condition*: treated vs control").
+
+The columns are captured and stored with the dataset in M4 (samplesheets.md §6). Whether they reach steps in `meta` or as a sample-sheet file for the steps that compare groups is decided with DESeq2 in M5 (samplesheets.md §8).

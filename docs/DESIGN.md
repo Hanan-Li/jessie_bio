@@ -84,6 +84,8 @@ Mapping uploaded files to samples/conditions/replicates is the most error-prone 
 - Validation before launch: missing pairs, duplicate samples, conditions with n=1, inconsistent lanes
 - Output is a first-class `SampleSheet` object bound to a Dataset, reusable across runs
 
+How it is built (data roots, inventory requests, pairing, metadata columns): [design/samplesheets.md](design/samplesheets.md), for P1 milestone M4.
+
 ### 3.6 Runs & monitoring
 
 - Launch = pick pipeline version + input dataset(s) + parameter overrides + compute environment
@@ -234,7 +236,7 @@ Decided 2026-11-26, in the architecture review. None of this is built; P0 runs w
 
 The goal is that a compromised control plane can choose only *which* trusted steps run on *which* allowed data, never *what code* runs or *which files* are read. Each layer removes some of the control plane's power:
 
-1. **Agent-side policy.** The sysadmin writes a config file on the agent's machine at install, which the control plane can't change because it never touches the machine. It lists **data roots** (e.g. `/data/sequencing`), and later resource limits. Every input path in a lease is resolved fully (`..`, symbolic links) and the job is refused as a bad lease if any path is outside a data root. These are the same data roots the inventory flow uses (design/api.md), enforced on leases as well, since in P0c a dataset can name any path. This protects the machine's files; it says nothing about the code.
+1. **Agent-side policy.** The sysadmin writes a config file on the agent's machine at install, which the control plane can't change because it never touches the machine. It lists **data roots** (e.g. `/data/sequencing`), and later resource limits. Every input path in a lease is resolved fully (`..`, symbolic links) and the job is refused as a bad lease if any path is outside a data root. These are the same data roots the inventory flow uses (design/samplesheets.md §2), enforced on leases as well, since in P0c a dataset can name any path. This protects the machine's files; it says nothing about the code.
 
 2. **Signed node releases.** A node version's module pins its container by digest, and Docker checks that digest when it pulls, so trusting a module's text means trusting its container too. When a node version is published (a CI release step), the statement "`fastqc/0.1.0` has module digest `sha256:…`" is signed (minisign or Sigstore) with a key **the control plane never holds**. The control plane stores the signature and passes it along in the lease. The agent is installed with the public keys it trusts (ours, and an institution's own bioinformatics core for its nodes, P3) and refuses a project whose modules lack a valid signature. Trust moves from "the server I'm talking to" to "the people who publish nodes", as with apt packages and signed container images.
 
@@ -285,7 +287,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 
 - Tool-level palette of ~12 nodes (§3.1): FastQC, fastp, Salmon quant, MultiQC (batch); DESeq2, filter, PCA, volcano, heatmap, results table, GSEA (analysis)
 - "Standard RNA-seq" template
-- Samplesheet builder with the agent-side inventory flow (§3.5, design/api.md). Sample conditions and covariates belong to the dataset, and the compiler passes them to modules in `meta` (design/compiler.md §5)
+- Samplesheet builder with the agent-side inventory flow (§3.5, design/samplesheets.md). Sample conditions and covariates belong to the dataset, and the compiler passes them to modules (design/compiler.md §5; in `meta` or as a sample sheet, decided in M5, design/samplesheets.md §8)
 - Parameters with forms in the inspector (design/compiler.md §4)
 - Content-addressed cache with pre-launch re-run preview (§5.2)
 - Reference registry, minimal: a curated download list (§5.3)
@@ -299,7 +301,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 1. **M1 Reports plumbing:** agents upload report outputs; FastQC and MultiQC shown on the run graph in the sandboxed iframe; failed runs upload their Nextflow log. Designed in design/reports.md, built in the order of its §6. Done 2026-12-14 (#53–#57).
 2. **M2 Parameters:** typed parameters in specs, `ext.args` codegen, inspector forms; export-as-Nextflow. Done 2026-12-15 (#59–#63; design/compiler.md §4).
 3. **M3 Quantification:** references (§5.3), fastp, Salmon index and quant, `single_end` in `meta`, containers pinned by digest; the first half of the "Standard RNA-seq" template. Done 2026-12-20 (#65–#72; design/quantification.md).
-4. **M4 Samplesheet builder:** the inventory flow with agent data roots, sample metadata columns, the grid; replaces `register-dataset.sh`.
+4. **M4 Samplesheet builder:** the inventory flow with agent data roots, sample metadata columns, the grid, single-end steps; replaces `register-dataset.sh` in the UI. Designed in design/samplesheets.md, built in the order of its §9.
 5. **M5 Differential expression:** DESeq2, shinyngs, GSEA, the DE table, the full template. The RNA-seq vertical slice is done here.
 6. **The AI assistant** (`docs/AI_ASSISTANT.md`) comes next, ahead of M6 and M7: it needs a real library and a template, not accounts (one budget on the development token until then).
 7. **M6 Cache:** stub runs marked first, then cache keys, pruning and the re-run preview (§5.2).
