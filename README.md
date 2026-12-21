@@ -244,8 +244,16 @@ until Ctrl-C or SIGTERM (a running job is then stopped and reported
 
 ```bash
 export JESSIE_AGENT_TOKEN=jat_...         # from create-agent; an env var keeps it out of `ps`
-cargo run -p agent -- serve --server http://127.0.0.1:8470 --work-dir out/agent --stub
+cargo run -p agent -- serve --server http://127.0.0.1:8470 --work-dir out/agent \
+    --data-root data --stub
 ```
+
+`--data-root` names a folder the agent may read data from (repeat it for
+several; at least one is required). A job whose input files aren't inside one,
+after symbolic links and `..` are resolved, fails without running
+(`docs/design/samplesheets.md` §2). The agent's own work directory and
+reference store are always allowed, since they hold earlier jobs' outputs and
+downloaded genomes.
 
 Each attempt runs in `out/agent/jobs/<job_id>/<attempt>/` (the lease, the
 project, the input manifests and the run directory); project files are cached
@@ -279,6 +287,8 @@ random suffix (so your development database is fine), saves the test canvas,
 registers two samples, launches a run, and starts `agent serve --stub`. Then it
 waits for `succeeded` and checks the run status: 3 completed tasks, the 5
 expected outputs, and each output's digest and size against the file on disk.
+It also runs the quantification pipeline, and checks that a dataset outside
+the agent's data roots fails without being retried.
 
 ```bash
 export DATABASE_URL=postgres://jessie:jessie@localhost:5433/jessie

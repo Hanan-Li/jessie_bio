@@ -124,7 +124,8 @@ echo "run $run"
 echo "== agent serve --stub"
 export JESSIE_AGENT_TOKEN
 "$agent" serve --server "$api_url" --work-dir "$work/agent" \
-    --cache-dir "$work/blobs" --references-dir "$work/references" --stub \
+    --cache-dir "$work/blobs" --references-dir "$work/references" \
+    --data-root "$work/data" --stub \
     > "$work/agent.log" 2>&1 &
 agent_pid=$!
 
@@ -223,5 +224,24 @@ stored=$(find "$work/references/sha256" -type f -name transcriptome.fasta)
 # The index is a directory output: one item, a directory on disk.
 index=$(jq -r '.jobs[].outputs[] | select(.name == "salmon_index_1__index") | .uri' <<< "$status")
 [ -d "${index#file://}" ] || fail "salmon_index_1__index is not a directory: $index"
+
+echo "== a dataset outside the agent's data roots is refused (docs/design/samplesheets.md §2)"
+# The script can register any path; the agent must still refuse to read it.
+mkdir "$work/outside"
+echo "@X R1" > "$work/outside/X_R1.fastq"
+echo "@X R2" > "$work/outside/X_R2.fastq"
+outside=$(JESSIE_API="$api_url" "$repo/scripts/register-dataset.sh" \
+    --name "e2e outside" --agent "$agent_id" \
+    "X=$work/outside/X_R1.fastq,$work/outside/X_R2.fastq" 2> /dev/null)
+run=$(post /api/runs "$(jq -n --arg pv "$pipeline_version" --arg env "$env_id" --arg ds "$outside" \
+    '{pipeline_version_id: $pv, compute_env: $env, inputs: {fastqc_1__reads: $ds}}')" \
+    | jq -r .run_id)
+wait_for_run "$run"
+[ "$state" = failed ] || fail "a run reading outside the data roots ended $state"
+jq -e '[.jobs[].warnings[] | select(contains("outside this agent'"'"'s data roots"))] | length == 2' \
+    <<< "$status" > /dev/null || fail "expected two 'outside the data roots' warnings: $(jq -c '.jobs' <<< "$status")"
+# A bad lease isn't retried: one attempt.
+jq -e '[.jobs[] | .attempt == 1] | all' <<< "$status" > /dev/null \
+    || fail "a bad lease was retried: $(jq -c '[.jobs[].attempt]' <<< "$status")"
 
 echo "e2e OK"

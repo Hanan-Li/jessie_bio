@@ -28,6 +28,7 @@ use protocol::types::Cardinality;
 use tokio::fs;
 
 use crate::blobs::{BlobCache, BlobSource};
+use crate::data_roots::DataRoots;
 use crate::references::{FetchError, ReferenceStore};
 use crate::stage::InputArg;
 
@@ -61,12 +62,16 @@ pub enum PrepareError {
 /// Check the lease, then fetch its project (through the cache) and write
 /// the job's directory. Nothing is written until the lease's own fields
 /// have been checked.
+///
+/// `allowed` is where input files may be: the data roots, plus the work
+/// directory (earlier jobs' outputs) and the reference store.
 pub async fn prepare(
     work_dir: &Path,
     lease: &LeaseResponse,
     cache: &BlobCache,
     source: &impl BlobSource,
     references: &ReferenceStore,
+    allowed: &DataRoots,
 ) -> Result<PreparedJob, PrepareError> {
     // Checked first on the lease as sent, so a bad lease downloads nothing.
     check_lease(lease).map_err(PrepareError::BadLease)?;
@@ -74,6 +79,9 @@ pub async fn prepare(
     // fetch each into the store, and give the job its path on this machine.
     let local = localize(lease, references).await?;
     let manifests = check_lease(&local).map_err(PrepareError::BadLease)?;
+    check_inside(&local, allowed)
+        .await
+        .map_err(PrepareError::BadLease)?;
 
     let dir = work_dir
         .join("jobs")
@@ -156,6 +164,26 @@ async fn localize(
         }
     }
     Ok(local)
+}
+
+/// Every input file must be inside `allowed` once resolved
+/// (docs/design/samplesheets.md §2). The control plane decides which files
+/// a job reads, but only among those this machine's owner allowed. Every
+/// file outside is listed, not just the first.
+async fn check_inside(lease: &LeaseResponse, allowed: &DataRoots) -> Result<(), Vec<String>> {
+    let mut problems = Vec::new();
+    for resolved in lease.inputs.values() {
+        for file in &resolved.files {
+            if let Err(problem) = allowed.resolve(Path::new(&file.uri)).await {
+                problems.push(problem);
+            }
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems)
+    }
 }
 
 /// Check what can be checked without I/O, and build each input's
@@ -376,6 +404,11 @@ mod tests {
         ReferenceStore::for_tests(work.path().join("references"))
     }
 
+    /// Data roots that allow every file, for tests about something else.
+    fn anywhere() -> DataRoots {
+        DataRoots::new(&[PathBuf::from("/")]).unwrap()
+    }
+
     fn file(sample: Option<&str>, uri: &Path) -> InputFile {
         InputFile {
             sample: sample.map(str::to_string),
@@ -436,9 +469,16 @@ mod tests {
         let (tree, interface, source) = project();
         let lease = lease(tree, interface, reads(data.path()));
 
-        let job = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap();
+        let job = prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(
             job.dir,
@@ -481,17 +521,64 @@ mod tests {
         let cache = BlobCache::new(work.path().join("cache"));
         let (tree, interface, source) = project();
         let mut lease = lease(tree, interface, reads(data.path()));
-        prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap();
+        prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap();
         let fetched = source.fetch_count();
 
         lease.lease.attempt = 2;
-        prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap();
+        prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(source.fetch_count(), fetched);
+    }
+
+    #[tokio::test]
+    async fn an_input_outside_the_data_roots_is_a_bad_lease() {
+        let work = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let cache = BlobCache::new(work.path().join("cache"));
+        let (tree, interface, source) = project();
+        let mut files = reads(data.path());
+        // One sample's mate is somewhere the owner never allowed.
+        std::fs::write(elsewhere.path().join("liver_2.fq"), "@r\n").unwrap();
+        files[3] = file(Some("liver"), &elsewhere.path().join("liver_2.fq"));
+        let lease = lease(tree, interface, files);
+        let allowed = DataRoots::new(&[data.path().to_path_buf()]).unwrap();
+
+        let err = prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &allowed,
+        )
+        .await
+        .unwrap_err();
+
+        let PrepareError::BadLease(errors) = err else {
+            panic!("expected a bad lease, got {err}");
+        };
+        assert_eq!(errors.len(), 1, "{errors:#?}");
+        assert!(errors[0].contains("liver_2.fq is outside"), "{errors:#?}");
+        assert_eq!(std::fs::read_dir(work.path()).unwrap().count(), 0);
     }
 
     #[tokio::test]
@@ -509,9 +596,16 @@ mod tests {
             },
         );
 
-        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap_err();
+        let err = prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap_err();
 
         let PrepareError::BadLease(errors) = err else {
             panic!("expected a bad lease, got {err}");
@@ -532,9 +626,16 @@ mod tests {
         let mut lease = lease(tree, interface, vec![file(None, Path::new("/data/x.fq"))]);
         lease.inputs.get_mut("fastqc_1__reads").unwrap().cardinality = Cardinality::PerDataset;
 
-        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap_err();
+        let err = prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap_err();
         assert!(
             err.to_string().contains("PerSample in the interface"),
             "{err}"
@@ -553,9 +654,16 @@ mod tests {
         interface.outputs.push(extra);
         let lease = lease(tree, interface, reads(data.path()));
 
-        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap_err();
+        let err = prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap_err();
         assert!(err.to_string().contains("differs from"), "{err}");
     }
 
@@ -566,13 +674,27 @@ mod tests {
         let cache = BlobCache::new(work.path().join("cache"));
         let (tree, interface, source) = project();
         let lease = lease(tree, interface, reads(data.path()));
-        prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap();
+        prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap();
 
-        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap_err();
+        let err = prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, PrepareError::Io(_)));
         assert!(err.to_string().contains("already exists"), "{err}");
     }
@@ -593,7 +715,7 @@ mod tests {
         };
         let lease = lease(tree, interface, vec![downloaded.clone(), downloaded]);
 
-        let job = prepare(work.path(), &lease, &cache, &source, &refs)
+        let job = prepare(work.path(), &lease, &cache, &source, &refs, &anywhere())
             .await
             .unwrap();
 
@@ -624,9 +746,16 @@ mod tests {
         };
         let lease = lease(tree, interface, vec![wrong.clone(), wrong]);
 
-        let err = prepare(work.path(), &lease, &cache, &source, &no_refs(&work))
-            .await
-            .unwrap_err();
+        let err = prepare(
+            work.path(),
+            &lease,
+            &cache,
+            &source,
+            &no_refs(&work),
+            &anywhere(),
+        )
+        .await
+        .unwrap_err();
 
         assert!(matches!(err, PrepareError::BadLease(_)), "{err}");
     }

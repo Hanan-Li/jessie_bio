@@ -66,6 +66,11 @@ impl ReferenceStore {
         })
     }
 
+    /// The folder downloads are kept in.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     #[cfg(test)]
     pub fn for_tests(root: PathBuf) -> ReferenceStore {
         ReferenceStore {

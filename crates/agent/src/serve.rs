@@ -36,6 +36,7 @@ use tokio::sync::watch;
 
 use crate::blobs::BlobCache;
 use crate::client::{Client, HeartbeatOutcome, ResultOutcome};
+use crate::data_roots::DataRoots;
 use crate::job_dir::{self, PrepareError};
 use crate::references::ReferenceStore;
 use crate::run::{self, StopReason};
@@ -54,6 +55,8 @@ const RESULT_TRIES: u32 = 12;
 pub struct Config {
     /// Where each attempt gets its directory (`jobs/<job_id>/<attempt>/`).
     pub work_dir: PathBuf,
+    /// The folders this agent may read data from (`--data-root`).
+    pub data_roots: DataRoots,
     /// Stub runs: modules' `stub:` blocks, no Docker (CI's end-to-end test).
     pub stub: bool,
     /// `nextflow`, except in tests.
@@ -216,7 +219,20 @@ async fn run_job(
     lease: &LeaseResponse,
     mut commands: watch::Receiver<Command>,
 ) -> anyhow::Result<Option<JobResult>> {
-    let job = match job_dir::prepare(&config.work_dir, lease, cache, client, references).await {
+    // Where input files may be: the data roots, plus this agent's own
+    // folders, which hold earlier jobs' outputs and downloaded references
+    // (docs/design/samplesheets.md §2). Worked out per job, since creating
+    // and resolving three folders costs nothing next to a job.
+    let allowed = config
+        .data_roots
+        .including(&[&config.work_dir, references.root()]);
+    let prepared = match allowed {
+        Ok(allowed) => {
+            job_dir::prepare(&config.work_dir, lease, cache, client, references, &allowed).await
+        }
+        Err(error) => Err(PrepareError::Io(error)),
+    };
+    let job = match prepared {
         Ok(job) => job,
         // The lease contradicts itself: it fails the same way everywhere,
         // so it's a failure, not a retry.
@@ -463,6 +479,7 @@ printf 'nextflow %s' "$NXF_VER" > "$out/fastqc_1__html/gut/gut.html"
             client: Client::new(&base, TOKEN).unwrap(),
             config: Config {
                 work_dir: work.path().join("work"),
+                data_roots: DataRoots::new(&[data.path().to_path_buf()]).unwrap(),
                 stub: true,
                 nextflow,
                 grace: Duration::from_secs(5),
@@ -520,6 +537,7 @@ printf 'nextflow %s' "$NXF_VER" > "$out/fastqc_1__html/gut/gut.html"
             );
             let config = Config {
                 work_dir: self.config.work_dir.clone(),
+                data_roots: self.config.data_roots.clone(),
                 stub: self.config.stub,
                 nextflow: self.config.nextflow.clone(),
                 grace: self.config.grace,
