@@ -95,15 +95,15 @@ When a scan finishes, the API proposes samples from its files. A pure function (
 
 **Lanes.** A sample sequenced on several lanes has several pairs. P1's steps take one pair per sample, and merging lanes (concatenating each mate's files, as nf-core/rnaseq does) is a step of its own that comes later. Until then each lane becomes a sample (`A_L001`, `A_L002`) with a warning, so the scientist can choose to keep or drop them.
 
-**Problems.** The grid calls `POST /api/datasets/check`, which runs the same checks as create without writing anything, after each edit (debounced), and shows the answer beside the grid. Errors stop create; warnings don't:
+**Problems.** The proposal comes with its own warnings (lanes, files without a mate, renamed samples). The grid calls `POST /api/datasets/check`, which runs the same checks as create without writing anything, after each edit (debounced), and shows the answer beside the grid. Errors stop create; warnings don't:
 
 | Errors | Warnings |
 |---|---|
-| A paired dataset with a file missing its mate | A condition with only one sample (no replicates) |
-| Paired and single-end samples mixed | A sample split across lanes |
+| A sample with more than two files | A condition with only one sample (no replicates) |
+| Paired and single-end samples mixed (a file missing its mate) | A sample split across lanes, or a file without a mate (from the proposal) |
 | Two samples with the same name, or a file used twice | A metadata column with empty cells |
-| A sample name or column name that isn't allowed | Files in the scan left out of the dataset |
-| A file from another agent, or not from this scan | |
+| A sample name or column name that isn't allowed | Files in the scan left out of the dataset (shown by the grid) |
+| A file on another agent's machine, or one no scan found | |
 
 ## 6. Datasets with metadata
 
