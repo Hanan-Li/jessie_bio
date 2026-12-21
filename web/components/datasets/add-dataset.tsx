@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import Link from "next/link";
 import { useId, useState } from "react";
 
 import { CommandBlock } from "@/components/command-block";
@@ -29,16 +30,30 @@ import { agentPill } from "@/lib/runs/states";
 import { registerDatasetCommand } from "@/lib/setup-commands";
 
 /**
- * "Add dataset" (docs/UX.md §4.6): datasets are registered from the machine
- * that holds the files, so this explains how, with the command filled in
- * for the chosen agent. The samplesheet builder replaces it in P1.
+ * "New dataset" opens the samplesheet builder (docs/design/samplesheets.md);
+ * "From the command line" explains `scripts/register-dataset.sh`, for
+ * registering files without the browser, with the command filled in for
+ * the chosen agent.
  */
 export function AddDataset() {
   return (
+    <div className="flex flex-wrap items-center gap-2">
+      <RegisterWithScript />
+      <Button size="sm" asChild>
+        <Link href="/datasets/new">
+          <Plus className="size-4" aria-hidden /> New dataset
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+function RegisterWithScript() {
+  return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button size="sm">
-          <Plus className="size-4" aria-hidden /> Add dataset
+        <Button size="sm" variant="ghost">
+          From the command line
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
@@ -61,7 +76,7 @@ function AddDatasetBody() {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Add a dataset</DialogTitle>
+        <DialogTitle>Register a dataset from the command line</DialogTitle>
         <DialogDescription>
           The files stay where they are. On the machine that holds them, the one running the agent,
           a script reads each file&apos;s size and digest and registers them here.

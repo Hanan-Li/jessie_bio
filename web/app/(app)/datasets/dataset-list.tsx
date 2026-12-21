@@ -55,7 +55,7 @@ export function DatasetList() {
         <div className="rounded-md border border-dashed p-6 text-sm">
           <p className="font-medium">No datasets yet.</p>
           <p className="mt-1 text-muted-foreground">
-            Register one with Add dataset, from the machine that holds the files.
+            Make one with New dataset: pick a folder on the machine that holds the files.
           </p>
         </div>
       ) : (

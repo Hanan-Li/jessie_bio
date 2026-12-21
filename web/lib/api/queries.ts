@@ -13,6 +13,9 @@ import type {
   ComputeEnvList,
   DatasetList,
   DatasetView,
+  InventoryCreated,
+  InventoryView,
+  NewInventory,
   NodeSpecList,
   PipelineList,
   PipelineVersionView,
@@ -33,6 +36,8 @@ export const queryKeys = {
   datasets: ["datasets"] as const,
   dataset: (id: string) => ["datasets", id] as const,
   computeEnvs: ["compute-envs"] as const,
+  browse: (agentId: string, root: string, path: string) => ["browse", agentId, root, path] as const,
+  inventory: (id: string) => ["inventories", id] as const,
   /** Every runs query starts with `"runs"`, so invalidating this refreshes them all. */
   allRuns: ["runs"] as const,
   runs: (state?: RunState) => ["runs", "list", state ?? "all"] as const,
@@ -163,5 +168,61 @@ export function useRunFileText(id: string) {
     queryKey: queryKeys.runFileText(id),
     queryFn: () => apiText(`/api/run-files/${encodeURIComponent(id)}/content`),
     staleTime: Infinity,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Inventory requests (docs/design/samplesheets.md §3): the agent on the
+// machine with the files browses and scans folders for the UI.
+
+/** Ask an agent to browse or scan a folder; the answer comes later. */
+export function createInventory(request: NewInventory): Promise<InventoryCreated> {
+  return api<InventoryCreated>("/api/inventories", { method: "POST", body: request });
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** How often to ask whether the agent has answered. It polls every 2 s itself. */
+export const INVENTORY_POLL_MS = 500;
+
+/**
+ * One folder's contents. A query of its own per folder, so going back up
+ * is instant. The request and its polling happen inside the query: the
+ * answer usually comes within a couple of seconds, and if the agent never
+ * picks it up the API fails the request (30 s), which ends the loop.
+ */
+export function useBrowse(agentId: string | undefined, root: string | undefined, path: string) {
+  return useQuery({
+    queryKey: queryKeys.browse(agentId ?? "", root ?? "", path),
+    queryFn: async () => {
+      const { inventory_id } = await createInventory({
+        agent_id: agentId!,
+        kind: "browse",
+        root: root!,
+        path,
+      });
+      for (;;) {
+        const view = await api<InventoryView>(`/api/inventories/${inventory_id}`);
+        if (view.state === "done" || view.state === "failed") return view;
+        await sleep(INVENTORY_POLL_MS);
+      }
+    },
+    enabled: agentId !== undefined && root !== undefined,
+    // A folder's contents rarely change while someone is looking.
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** An inventory request, polled until the agent has answered. */
+export function useInventory(id: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.inventory(id ?? ""),
+    queryFn: () => api<InventoryView>(`/api/inventories/${encodeURIComponent(id!)}`),
+    enabled: id !== undefined,
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === "done" || state === "failed" ? false : INVENTORY_POLL_MS;
+    },
   });
 }
