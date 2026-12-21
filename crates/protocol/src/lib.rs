@@ -9,6 +9,7 @@
 
 pub mod blob;
 pub mod digest;
+pub mod inventory;
 pub mod job;
 pub mod lease;
 pub mod manifest;

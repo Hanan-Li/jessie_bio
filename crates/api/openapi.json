@@ -190,6 +190,127 @@
         }
       }
     },
+    "/api/inventories": {
+      "post": {
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Ask an agent to browse or scan a folder. The answer comes later: poll\n`GET /api/inventories/{id}`.",
+        "operationId": "create_inventory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewInventory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`agent_cannot_browse`: the agent has never polled for inventory work (it is too old, or has never connected)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid_inventory`: an unknown agent, a root that isn't one of its data roots, or a path that leaves the root",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventories/{id}": {
+      "get": {
+        "tags": [
+          "datasets"
+        ],
+        "operationId": "inventory",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The inventory request",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/node-specs": {
       "get": {
         "tags": [
@@ -978,6 +1099,7 @@
         "required": [
           "agent_version",
           "current_jobs",
+          "data_roots",
           "id",
           "last_seen_at",
           "name",
@@ -997,6 +1119,16 @@
               "$ref": "#/components/schemas/CurrentJob"
             },
             "description": "The jobs it holds a lease on right now (\"Busy\" in the UI)."
+          },
+          "data_roots": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The folders it may read data from, as it last reported them\n(docs/design/samplesheets.md §2). `null` until it asks for\ninventory work: an agent older than the samplesheet builder never\ndoes, and can't be asked to browse."
           },
           "id": {
             "type": "string",
@@ -1356,6 +1488,121 @@
           }
         }
       },
+      "InventoryCreated": {
+        "type": "object",
+        "required": [
+          "inventory_id"
+        ],
+        "properties": {
+          "inventory_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "InventoryKind": {
+        "type": "string",
+        "description": "`InventoryKind` for the OpenAPI description: the protocol crate knows\nnothing about utoipa, so the API has its own copy and converts.",
+        "enum": [
+          "browse",
+          "scan"
+        ]
+      },
+      "InventoryState": {
+        "type": "string",
+        "description": "Where a request is. `queued` and `leased` both read \"working\" in the\nUI; the difference is whether the agent has picked it up yet.",
+        "enum": [
+          "queued",
+          "leased",
+          "done",
+          "failed"
+        ]
+      },
+      "InventoryView": {
+        "type": "object",
+        "description": "What the UI polls while the agent works, and then shows.",
+        "required": [
+          "agent_id",
+          "created_at",
+          "error",
+          "finished_at",
+          "id",
+          "kind",
+          "listing",
+          "path",
+          "progress",
+          "root",
+          "scan",
+          "state"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, for the scientist."
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InventoryKind"
+          },
+          "listing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListingView",
+                "description": "A finished browse."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "progress": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the agent's heartbeats, e.g. \"hashing 14 of 48 files\"."
+          },
+          "root": {
+            "type": "string"
+          },
+          "scan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScanView",
+                "description": "A finished scan."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/InventoryState"
+          }
+        }
+      },
       "JobState": {
         "type": "string",
         "description": "A job's state (docs/design/control-plane.md §1, \"Job states\"). Stored as text; this enum\nis how Rust code names the states, so a typo is a compile error rather\nthan a query that silently matches nothing.",
@@ -1710,6 +1957,52 @@
           }
         }
       },
+      "ListedFileView": {
+        "type": "object",
+        "required": [
+          "name",
+          "size"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ListingView": {
+        "type": "object",
+        "description": "One folder's contents (protocol's `Listing`, described for OpenAPI).",
+        "required": [
+          "files",
+          "folders",
+          "truncated"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedFileView"
+            },
+            "description": "FASTQ files only, sorted by name."
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names, sorted."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The folder had more entries than an agent lists; some are missing."
+          }
+        }
+      },
       "LocationView": {
         "type": "object",
         "description": "Where a dataset's files are, as the UI shows it: the agent, and the\ncompute environment that agent belongs to. Launch only accepts a\ndataset whose agent is in the run's environment, so the launch dialog\nneeds `compute_env` to grey out the others.",
@@ -1785,6 +2078,31 @@
           },
           "uri": {
             "type": "string"
+          }
+        }
+      },
+      "NewInventory": {
+        "type": "object",
+        "required": [
+          "agent_id",
+          "kind",
+          "root"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InventoryKind"
+          },
+          "path": {
+            "type": "string",
+            "description": "A folder inside `root`, relative to it, `/`-separated; empty for the\nroot itself."
+          },
+          "root": {
+            "type": "string",
+            "description": "One of the agent's `data_roots` (`GET /api/compute-envs`)."
           }
         }
       },
@@ -2405,6 +2723,26 @@
           },
           "sample": {
             "type": "string"
+          }
+        }
+      },
+      "ScanView": {
+        "type": "object",
+        "required": [
+          "files",
+          "truncated"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileView"
+            },
+            "description": "In the order the agent found them."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The scan stopped early (too many files, or folders too deep)."
           }
         }
       },

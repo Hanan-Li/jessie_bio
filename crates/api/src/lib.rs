@@ -17,6 +17,8 @@
 //!   the agent's upload endpoint (`agent_api`), linking uploads to runs,
 //!   and serving them to the UI sandboxed, with signed links (`run_files`,
 //!   `links`).
+//! - P1 M4, the samplesheet builder (docs/design/samplesheets.md): inventory
+//!   requests and FileRecords (`inventory`).
 
 /// The database formats timestamps, so every one in the API looks the same
 /// (RFC 3339, UTC, milliseconds), without a date-time library here.
@@ -42,6 +44,7 @@ pub mod datasets;
 pub mod error;
 pub mod export;
 pub mod files;
+pub mod inventory;
 pub mod links;
 pub mod node_library;
 pub mod node_specs;
@@ -108,6 +111,7 @@ pub fn app(state: AppState) -> Router {
         .merge(pipelines::routes())
         .merge(export::routes())
         .merge(datasets::routes())
+        .merge(inventory::routes())
         .merge(compute::routes())
         .merge(runs::routes())
         .merge(templates::routes())
@@ -134,6 +138,13 @@ pub async fn run_reaper(pool: PgPool, every: std::time::Duration) {
             Ok(0) => {}
             Ok(count) => println!("reaper: took back {count} expired lease(s)"),
             Err(error) => eprintln!("reaper: {error:#}"),
+        }
+        // Inventory requests (docs/design/samplesheets.md §3): expired
+        // leases, and requests no agent picked up in time.
+        match inventory::reap(&pool).await {
+            Ok(0) => {}
+            Ok(count) => println!("reaper: moved {count} inventory request(s)"),
+            Err(error) => eprintln!("reaper (inventory): {error:#}"),
         }
     }
 }
