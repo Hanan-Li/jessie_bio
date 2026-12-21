@@ -147,7 +147,7 @@ New versions: `fastqc` 0.3.0, `fastp` 0.2.0 (its trimmed `reads` follow its inpu
 
 ## 9. Build order (M4)
 
-One pull request each, opened one at a time against `main`:
+One pull request each, opened one at a time against `main`. Built 2026-12-21 as #74–#80, with the digest check before a job (part of 4) in its own PR, #81, and this list's 8 as #82:
 
 1. This design doc.
 2. Agent: `--data-root`, `DataRoots::resolve`, job inputs checked against data roots; `dev.sh`, `e2e.sh` and the README updated.
