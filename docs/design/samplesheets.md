@@ -122,7 +122,7 @@ The file-id form is the builder's. The raw-path form (`uri`, `digest`, `size`) s
 
 **At launch nothing new happens in M4**: no step in the library reads metadata yet. How metadata reaches a step (in each sample's `meta`, or as a sample-sheet file for the steps that compare groups) is decided with DESeq2 in M5, its first user (§8).
 
-**Digests at use.** A FileRecord says what a file was when scanned. The agent checks each dataset file's size before a job and its digest through the digest cache (unchanged path, size, modification time and inode means unchanged bytes; otherwise it hashes again), and fails the job as a bad lease if the file has changed. Today only existence is checked (agent.md §2).
+**Digests at use.** A FileRecord says what a file was when scanned. The agent checks each dataset file's size before a job and its digest through the digest cache (unchanged path, size, modification time and inode means unchanged bytes; otherwise it hashes again), and fails the job as a bad lease if the file has changed, naming it. Only files under the data roots are checked this way: earlier jobs' outputs and downloaded references are vouched for elsewhere (the collector, the reference store).
 
 ## 7. Single-end steps
 
