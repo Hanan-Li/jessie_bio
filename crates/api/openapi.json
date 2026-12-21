@@ -117,7 +117,58 @@
             }
           },
           "422": {
-            "description": "`invalid_dataset`: an unknown agent, no samples, or a repeated sample or file",
+            "description": "`invalid_dataset`: every error `POST /api/datasets/check` would list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/datasets/check": {
+      "post": {
+        "tags": [
+          "datasets"
+        ],
+        "summary": "The samplesheet builder's live problems list: every check that create\nmakes, without creating anything (samplesheets.md §5). Always `200`,\nerrors or not: the request itself was fine.",
+        "operationId": "check_dataset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDataset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Errors stop create; warnings don't",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request isn't shaped right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No development token, or a wrong one",
             "content": {
               "application/json": {
                 "schema": {
@@ -1305,6 +1356,28 @@
           }
         }
       },
+      "DatasetCheck": {
+        "type": "object",
+        "description": "What's wrong (stops create) and what looks wrong (doesn't).",
+        "required": [
+          "errors",
+          "warnings"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "DatasetCreated": {
         "type": "object",
         "required": [
@@ -1314,6 +1387,35 @@
           "dataset_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "DatasetFileView": {
+        "type": "object",
+        "required": [
+          "digest",
+          "file_id",
+          "size",
+          "uri"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "file_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The FileRecord it came from; `null` for a file registered by path."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uri": {
+            "type": "string"
           }
         }
       },
@@ -1376,6 +1478,7 @@
       "DatasetView": {
         "type": "object",
         "required": [
+          "columns",
           "created_at",
           "id",
           "location",
@@ -1384,6 +1487,13 @@
           "samples"
         ],
         "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Metadata column names, in grid order."
+          },
           "created_at": {
             "type": "string"
           },
@@ -1409,7 +1519,7 @@
             "items": {
               "$ref": "#/components/schemas/SampleView"
             },
-            "description": "By sample name, each with its files in order (R1 before R2)."
+            "description": "In grid order, each with its files in order (R1 before R2)."
           }
         }
       },
@@ -1465,26 +1575,6 @@
           "message": {
             "type": "string",
             "description": "For people; may change wording at any time."
-          }
-        }
-      },
-      "FileView": {
-        "type": "object",
-        "required": [
-          "digest",
-          "size",
-          "uri"
-        ],
-        "properties": {
-          "digest": {
-            "type": "string"
-          },
-          "size": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "uri": {
-            "type": "string"
           }
         }
       },
@@ -2032,6 +2122,13 @@
           "samples"
         ],
         "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Metadata column names, in the order the grid shows them."
+          },
           "location": {
             "$ref": "#/components/schemas/NewDatasetLocation"
           },
@@ -2042,7 +2139,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NewSample"
-            }
+            },
+            "description": "In the order the grid shows them."
           }
         }
       },
@@ -2060,26 +2158,44 @@
         }
       },
       "NewFile": {
-        "type": "object",
-        "required": [
-          "uri",
-          "digest",
-          "size"
-        ],
-        "properties": {
-          "digest": {
-            "$ref": "#/components/schemas/Digest",
-            "description": "Parsed while reading the body: a malformed digest is refused before\nthe handler runs."
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A file an agent's scan found and hashed (samplesheets.md §4).",
+            "required": [
+              "file_id"
+            ],
+            "properties": {
+              "file_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
           },
-          "size": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "uri": {
-            "type": "string"
+          {
+            "type": "object",
+            "description": "A path on the agent's machine, with the digest and size someone\nelse computed (`scripts/register-dataset.sh`). The digest is parsed\nwhile reading the body: a malformed one is refused before the\nhandler runs.",
+            "required": [
+              "uri",
+              "digest",
+              "size"
+            ],
+            "properties": {
+              "digest": {
+                "$ref": "#/components/schemas/Digest"
+              },
+              "size": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "uri": {
+                "type": "string"
+              }
+            }
           }
-        }
+        ],
+        "description": "`untagged`: serde tries each variant in turn and takes the first whose\nfields fit, so the JSON needs no `\"kind\"` field."
       },
       "NewInventory": {
         "type": "object",
@@ -2117,6 +2233,17 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NewFile"
+            },
+            "description": "One (single-end) or two (paired: R1, then R2)."
+          },
+          "metadata": {
+            "type": "object",
+            "description": "A value for each column; a column left out is an empty cell.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
             }
           },
           "sample": {
@@ -2360,6 +2487,57 @@
           "y": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "ProposedSampleView": {
+        "type": "object",
+        "required": [
+          "file_ids",
+          "sample"
+        ],
+        "properties": {
+          "file_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "sample": {
+            "type": "string"
+          }
+        }
+      },
+      "ProposedView": {
+        "type": "object",
+        "required": [
+          "left_out",
+          "samples",
+          "warnings"
+        ],
+        "properties": {
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Files in no sample: in a paired scan, those without a mate."
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposedSampleView"
+            },
+            "description": "In name order; each with one file (single-end) or two (R1, R2)."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why files were left out or samples renamed."
           }
         }
       },
@@ -2712,13 +2890,24 @@
         "type": "object",
         "required": [
           "files",
+          "metadata",
           "sample"
         ],
         "properties": {
           "files": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/FileView"
+              "$ref": "#/components/schemas/DatasetFileView"
+            }
+          },
+          "metadata": {
+            "type": "object",
+            "description": "A value for each column that has one; empty cells are left out.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
             }
           },
           "sample": {
@@ -2730,19 +2919,51 @@
         "type": "object",
         "required": [
           "files",
+          "proposed",
           "truncated"
         ],
         "properties": {
           "files": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/FileView"
+              "$ref": "#/components/schemas/ScannedFileView"
             },
             "description": "In the order the agent found them."
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/ProposedView",
+            "description": "Samples suggested from the file names (`samplesheet::propose`):\nwhere the samplesheet builder's grid starts."
           },
           "truncated": {
             "type": "boolean",
             "description": "The scan stopped early (too many files, or folders too deep)."
+          }
+        }
+      },
+      "ScannedFileView": {
+        "type": "object",
+        "description": "A FileRecord: a file an agent found and hashed. Datasets made in the\nsamplesheet builder point at these by id.",
+        "required": [
+          "digest",
+          "file_id",
+          "path",
+          "size"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "file_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "type": "string",
+            "description": "Absolute, on the agent's machine."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

@@ -1,10 +1,16 @@
-//! Registering datasets (docs/design/api.md, "Datasets and input digests"):
+//! Registering datasets (docs/design/api.md, "Datasets and input digests";
+//! docs/design/samplesheets.md §6):
 //!
 //! ```text
-//! POST /api/datasets { name, location: { agent_id }, samples: [
-//!     { sample: "gut", files: [ { uri: "/data/ggal/ggal_gut_1.fq", digest: "sha256:…", size: 691873 }, … ] } ] }
+//! POST /api/datasets { name, location: { agent_id }, columns: ["condition"], samples: [
+//!     { sample: "gut", files: [ { file_id }, … ], metadata: { condition: "control" } } ] }
 //!   → 201 { dataset_id }
+//! POST /api/datasets/check   the same body → 200 { errors: [ … ], warnings: [ … ] }
 //! ```
+//!
+//! A file is a FileRecord found by an agent's scan (`{ file_id }`, the
+//! samplesheet builder), or a raw path with its digest (`{ uri, digest,
+//! size }`, `scripts/register-dataset.sh`).
 //!
 //! Reading them back (docs/UX.md §6), for the launch dialog and the
 //! Datasets page:
@@ -16,16 +22,18 @@
 //!
 //! A dataset is a set of samples, each with its files in order (R1 before
 //! R2), on one agent's disk. The control plane never reads the bytes, so
-//! the digests come from whoever registers the dataset: in P0c the
-//! `scripts/register-dataset.sh` stand-in, which runs `sha256sum`; from P1
-//! the agent itself, through the inventory flow.
+//! the digests come from whoever registers the dataset: the agent itself,
+//! through the inventory flow (`inventory`), or the
+//! `scripts/register-dataset.sh` stand-in, which runs `sha256sum`.
+//!
+//! Datasets never change once created: a run records the dataset it read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use protocol::digest::Digest;
 use serde::{Deserialize, Serialize};
@@ -40,18 +48,23 @@ use crate::users::User;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/datasets", get(list_datasets).post(create_dataset))
+        .route("/api/datasets/check", post(check_dataset))
         .route("/api/datasets/{id}", get(dataset))
 }
 
 /// This module's part of the OpenAPI description (`crate::openapi`).
 #[derive(OpenApi)]
-#[openapi(paths(create_dataset, list_datasets, dataset))]
+#[openapi(paths(create_dataset, check_dataset, list_datasets, dataset))]
 pub(crate) struct Docs;
 
 #[derive(Debug, Deserialize, ToSchema)]
 struct NewDataset {
     name: String,
     location: Location,
+    /// Metadata column names, in the order the grid shows them.
+    #[serde(default)]
+    columns: Vec<String>,
+    /// In the order the grid shows them.
     samples: Vec<NewSample>,
 }
 
@@ -66,16 +79,45 @@ struct Location {
 #[derive(Debug, Deserialize, ToSchema)]
 struct NewSample {
     sample: String,
+    /// One (single-end) or two (paired: R1, then R2).
     files: Vec<NewFile>,
+    /// A value for each column; a column left out is an empty cell.
+    #[serde(default)]
+    metadata: BTreeMap<String, String>,
 }
 
+/// `untagged`: serde tries each variant in turn and takes the first whose
+/// fields fit, so the JSON needs no `"kind"` field.
 #[derive(Debug, Deserialize, ToSchema)]
-struct NewFile {
+#[serde(untagged)]
+enum NewFile {
+    /// A file an agent's scan found and hashed (samplesheets.md §4).
+    Record { file_id: Uuid },
+    /// A path on the agent's machine, with the digest and size someone
+    /// else computed (`scripts/register-dataset.sh`). The digest is parsed
+    /// while reading the body: a malformed one is refused before the
+    /// handler runs.
+    Path {
+        uri: String,
+        digest: Digest,
+        size: u64,
+    },
+}
+
+/// A file with everything launch needs, whichever way it was given.
+#[derive(Debug, Clone)]
+struct ResolvedFile {
+    file_id: Option<Uuid>,
     uri: String,
-    /// Parsed while reading the body: a malformed digest is refused before
-    /// the handler runs.
-    digest: Digest,
-    size: u64,
+    digest: String,
+    size: i64,
+}
+
+/// What's wrong (stops create) and what looks wrong (doesn't).
+#[derive(Debug, Default, Serialize, ToSchema)]
+struct DatasetCheck {
+    errors: Vec<String>,
+    warnings: Vec<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -92,7 +134,7 @@ struct Created {
     responses(
         (status = 201, body = Created),
         (status = 400, description = "The request isn't shaped right", body = ErrorBody),
-        (status = 422, description = "`invalid_dataset`: an unknown agent, no samples, or a repeated sample or file", body = ErrorBody),
+        (status = 422, description = "`invalid_dataset`: every error `POST /api/datasets/check` would list", body = ErrorBody),
         (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
     )
 )]
@@ -102,56 +144,180 @@ async fn create_dataset(
     body: Result<Json<NewDataset>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Created>), ApiError> {
     let Json(dataset) = body?;
-
-    let mut problems = check(&dataset);
-    let agent_known: Option<Uuid> = sqlx::query_scalar("SELECT id FROM agents WHERE id = $1")
-        .bind(dataset.location.agent_id)
-        .fetch_optional(&state.pool)
-        .await?;
-    if agent_known.is_none() {
-        problems.push(format!(
-            "agent {} does not exist",
-            dataset.location.agent_id
-        ));
-    }
-    if !problems.is_empty() {
-        let count = problems.len();
+    let (report, files) = examine(&state.pool, &dataset).await?;
+    if !report.errors.is_empty() {
+        let count = report.errors.len();
         return Err(ApiError::unprocessable(
             "invalid_dataset",
             format!(
                 "the dataset has {count} problem{}",
                 if count == 1 { "" } else { "s" }
             ),
-            problems.into(),
+            report.errors.into(),
         ));
     }
 
-    // The dataset and all its files, or nothing.
+    // The dataset, its samples and their files, or nothing.
     let mut tx = state.pool.begin().await?;
-    let dataset_id: Uuid =
-        sqlx::query_scalar("INSERT INTO datasets (name, agent_id) VALUES ($1, $2) RETURNING id")
-            .bind(dataset.name.trim())
-            .bind(dataset.location.agent_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    for sample in &dataset.samples {
-        for (position, file) in sample.files.iter().enumerate() {
+    let dataset_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO datasets (name, agent_id, columns) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(dataset.name.trim())
+    .bind(dataset.location.agent_id)
+    .bind(&dataset.columns)
+    .fetch_one(&mut *tx)
+    .await?;
+    for (position, (sample, files)) in dataset.samples.iter().zip(&files).enumerate() {
+        // Empty cells aren't stored: a missing key is an empty cell.
+        let metadata: BTreeMap<&String, &String> = sample
+            .metadata
+            .iter()
+            .filter(|(_, value)| !value.trim().is_empty())
+            .collect();
+        sqlx::query(
+            "INSERT INTO dataset_samples (dataset_id, sample, position, metadata)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(dataset_id)
+        .bind(&sample.sample)
+        .bind(i32::try_from(position).map_err(anyhow::Error::from)?)
+        .bind(sqlx::types::Json(&metadata))
+        .execute(&mut *tx)
+        .await?;
+        for (position, file) in files.iter().enumerate() {
             sqlx::query(
-                "INSERT INTO dataset_files (dataset_id, sample, position, uri, digest, size)
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                "INSERT INTO dataset_files (dataset_id, sample, position, uri, digest, size, file_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
             )
             .bind(dataset_id)
             .bind(&sample.sample)
             .bind(i32::try_from(position).map_err(anyhow::Error::from)?)
             .bind(&file.uri)
-            .bind(file.digest.to_string())
-            .bind(i64::try_from(file.size).map_err(anyhow::Error::from)?)
+            .bind(&file.digest)
+            .bind(file.size)
+            .bind(file.file_id)
             .execute(&mut *tx)
             .await?;
         }
     }
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(Created { dataset_id })))
+}
+
+/// The samplesheet builder's live problems list: every check that create
+/// makes, without creating anything (samplesheets.md §5). Always `200`,
+/// errors or not: the request itself was fine.
+#[utoipa::path(
+    post,
+    path = "/api/datasets/check",
+    tag = "datasets",
+    request_body = NewDataset,
+    responses(
+        (status = 200, description = "Errors stop create; warnings don't", body = DatasetCheck),
+        (status = 400, description = "The request isn't shaped right", body = ErrorBody),
+        (status = 401, description = "No development token, or a wrong one", body = ErrorBody),
+    )
+)]
+async fn check_dataset(
+    State(state): State<AppState>,
+    _user: User,
+    body: Result<Json<NewDataset>, JsonRejection>,
+) -> Result<Json<DatasetCheck>, ApiError> {
+    let Json(dataset) = body?;
+    let (report, _) = examine(&state.pool, &dataset).await?;
+    Ok(Json(report))
+}
+
+/// Everything wrong with a dataset, and its files resolved (one list per
+/// sample, in order). Checks that need no database are in [`check`].
+async fn examine(
+    pool: &sqlx::PgPool,
+    dataset: &NewDataset,
+) -> Result<(DatasetCheck, Vec<Vec<ResolvedFile>>), ApiError> {
+    let mut report = DatasetCheck {
+        errors: check(dataset),
+        warnings: warnings(dataset),
+    };
+    let agent_known: Option<Uuid> = sqlx::query_scalar("SELECT id FROM agents WHERE id = $1")
+        .bind(dataset.location.agent_id)
+        .fetch_optional(pool)
+        .await?;
+    if agent_known.is_none() {
+        report.errors.push(format!(
+            "agent {} does not exist",
+            dataset.location.agent_id
+        ));
+    }
+
+    // Every FileRecord named, in one query.
+    let ids: Vec<Uuid> = dataset
+        .samples
+        .iter()
+        .flat_map(|sample| &sample.files)
+        .filter_map(|file| match file {
+            NewFile::Record { file_id } => Some(*file_id),
+            NewFile::Path { .. } => None,
+        })
+        .collect();
+    let records: Vec<(Uuid, Uuid, String, String, i64)> =
+        sqlx::query_as("SELECT id, agent_id, path, digest, size FROM files WHERE id = ANY($1)")
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?;
+    let records: BTreeMap<Uuid, (Uuid, String, String, i64)> = records
+        .into_iter()
+        .map(|(id, agent, path, digest, size)| (id, (agent, path, digest, size)))
+        .collect();
+
+    let mut resolved = Vec::new();
+    let mut uses: BTreeMap<String, usize> = BTreeMap::new();
+    for sample in &dataset.samples {
+        let mut files = Vec::new();
+        for file in &sample.files {
+            let file = match file {
+                NewFile::Path { uri, digest, size } => ResolvedFile {
+                    file_id: None,
+                    uri: uri.clone(),
+                    digest: digest.to_string(),
+                    size: i64::try_from(*size).map_err(anyhow::Error::from)?,
+                },
+                NewFile::Record { file_id } => match records.get(file_id) {
+                    None => {
+                        report.errors.push(format!(
+                            "file {file_id} of sample `{}` was not found by any scan",
+                            sample.sample
+                        ));
+                        continue;
+                    }
+                    // A dataset is on one agent's disk.
+                    Some((agent, path, _, _)) if *agent != dataset.location.agent_id => {
+                        report.errors.push(format!(
+                            "{path} (sample `{}`) is on another agent's machine",
+                            sample.sample
+                        ));
+                        continue;
+                    }
+                    Some((_, path, digest, size)) => ResolvedFile {
+                        file_id: Some(*file_id),
+                        uri: path.clone(),
+                        digest: digest.clone(),
+                        size: *size,
+                    },
+                },
+            };
+            *uses.entry(file.uri.clone()).or_default() += 1;
+            files.push(file);
+        }
+        resolved.push(files);
+    }
+    for (uri, count) in uses {
+        if count > 1 {
+            report.errors.push(format!(
+                "{uri} is used {count} times; each file belongs to one sample"
+            ));
+        }
+    }
+    Ok((report, resolved))
 }
 
 // ---------------------------------------------------------------------------
@@ -231,7 +397,9 @@ struct DatasetView {
     name: String,
     location: LocationView,
     created_at: String,
-    /// By sample name, each with its files in order (R1 before R2).
+    /// Metadata column names, in grid order.
+    columns: Vec<String>,
+    /// In grid order, each with its files in order (R1 before R2).
     samples: Vec<SampleView>,
     /// The runs that read this dataset, newest first (provenance,
     /// UX §4.6).
@@ -241,14 +409,19 @@ struct DatasetView {
 #[derive(Debug, Serialize, ToSchema)]
 struct SampleView {
     sample: String,
+    /// A value for each column that has one; empty cells are left out.
+    metadata: BTreeMap<String, String>,
     files: Vec<FileView>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = DatasetFileView)]
 struct FileView {
     uri: String,
     digest: String,
     size: i64,
+    /// The FileRecord it came from; `null` for a file registered by path.
+    file_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
@@ -288,11 +461,12 @@ async fn dataset(
     struct Row {
         name: String,
         created_at: String,
+        columns: Vec<String>,
         #[sqlx(flatten)]
         location: LocationView,
     }
     let row: Option<Row> = sqlx::query_as(concat!(
-        "SELECT d.name, ",
+        "SELECT d.name, d.columns, ",
         rfc3339!("d.created_at"),
         " AS created_at, d.agent_id, a.name AS agent_name, a.compute_env
          FROM datasets d JOIN agents a ON a.id = d.agent_id
@@ -303,22 +477,37 @@ async fn dataset(
     .await?;
     let row = row.ok_or_else(|| ApiError::not_found("dataset"))?;
 
-    let files: Vec<(String, String, String, i64)> = sqlx::query_as(
-        "SELECT sample, uri, digest, size FROM dataset_files
-         WHERE dataset_id = $1 ORDER BY sample, position",
+    type FileRow = (
+        String,
+        sqlx::types::Json<BTreeMap<String, String>>,
+        String,
+        String,
+        i64,
+        Option<Uuid>,
+    );
+    let files: Vec<FileRow> = sqlx::query_as(
+        "SELECT s.sample, s.metadata, f.uri, f.digest, f.size, f.file_id
+         FROM dataset_samples s JOIN dataset_files f USING (dataset_id, sample)
+         WHERE s.dataset_id = $1 ORDER BY s.position, f.position",
     )
     .bind(dataset_id)
     .fetch_all(&state.pool)
     .await?;
-    // Rows arrive sorted by sample, so a sample's files are consecutive:
+    // Rows arrive in sample order, so a sample's files are consecutive:
     // start a new sample whenever the name changes.
     let mut samples: Vec<SampleView> = Vec::new();
-    for (sample, uri, digest, size) in files {
-        let file = FileView { uri, digest, size };
+    for (sample, metadata, uri, digest, size, file_id) in files {
+        let file = FileView {
+            uri,
+            digest,
+            size,
+            file_id,
+        };
         match samples.last_mut() {
             Some(last) if last.sample == sample => last.files.push(file),
             _ => samples.push(SampleView {
                 sample,
+                metadata: metadata.0,
                 files: vec![file],
             }),
         }
@@ -344,6 +533,7 @@ async fn dataset(
         name: row.name,
         location: row.location,
         created_at: row.created_at,
+        columns: row.columns,
         samples,
         runs,
     }))
@@ -375,17 +565,119 @@ fn check(dataset: &NewDataset) -> Vec<String> {
             problems.push(format!("sample `{name}` has no files"));
         }
         for file in &sample.files {
-            // P0c datasets are on an agent's disk, so a URI is an absolute
+            // Datasets are on an agent's disk, so a URI is an absolute
             // path there. Relative to what, otherwise?
-            if !file.uri.starts_with('/') {
+            if let NewFile::Path { uri, .. } = file
+                && !uri.starts_with('/')
+            {
                 problems.push(format!(
-                    "file `{}` of sample `{name}` must be an absolute path",
-                    file.uri
+                    "file `{uri}` of sample `{name}` must be an absolute path"
+                ));
+            }
+        }
+        if sample.files.len() > 2 {
+            problems.push(format!(
+                "sample `{name}` has {} files: a sample has one (single-end) or two \
+                 (paired: R1, then R2)",
+                sample.files.len()
+            ));
+        }
+        for (column, value) in &sample.metadata {
+            if !dataset.columns.contains(column) {
+                problems.push(format!(
+                    "sample `{name}` has a value for `{column}`, which is not a column"
+                ));
+            }
+            if value.chars().count() > MAX_VALUE_CHARS || value.contains(['\n', '\r']) {
+                problems.push(format!(
+                    "sample `{name}`'s `{column}` must be one line of at most \
+                     {MAX_VALUE_CHARS} characters"
                 ));
             }
         }
     }
+    let single = dataset.samples.iter().any(|sample| sample.files.len() == 1);
+    let paired = dataset.samples.iter().any(|sample| sample.files.len() == 2);
+    if single && paired {
+        problems.push(
+            "some samples have one file and some two: a dataset is all single-end or all \
+             paired"
+                .to_string(),
+        );
+    }
+    let mut columns = BTreeSet::new();
+    for column in &dataset.columns {
+        if !is_valid_column(column) {
+            problems.push(format!(
+                "column `{column}` must start with a letter, contain only letters, digits and \
+                 `_`, be at most {MAX_COLUMN_CHARS} characters, and not be `id`, `sample` or \
+                 `single_end`"
+            ));
+        }
+        if !columns.insert(column.as_str()) {
+            problems.push(format!("column `{column}` is listed more than once"));
+        }
+    }
     problems
+}
+
+const MAX_COLUMN_CHARS: usize = 32;
+const MAX_VALUE_CHARS: usize = 200;
+
+/// Column names become keys in Nextflow's `meta` map or headers of a
+/// sample sheet (decided in M5, samplesheets.md §8), so they are kept to
+/// identifiers, and the names `meta` already uses are refused.
+fn is_valid_column(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    name.len() <= MAX_COLUMN_CHARS
+        && first.is_ascii_alphabetic()
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !matches!(name, "id" | "sample" | "single_end")
+}
+
+/// What looks wrong but may be intended (samplesheets.md §5).
+fn warnings(dataset: &NewDataset) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let value = |sample: &NewSample, column: &str| -> Option<String> {
+        sample
+            .metadata
+            .get(column)
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    for column in &dataset.columns {
+        let empty = dataset
+            .samples
+            .iter()
+            .filter(|sample| value(sample, column).is_none())
+            .count();
+        if empty > 0 {
+            warnings.push(format!(
+                "`{column}` is empty for {empty} sample{}",
+                if empty == 1 { "" } else { "s" }
+            ));
+        }
+    }
+    // Comparing groups needs replicates: two or more samples per condition.
+    if dataset.columns.iter().any(|column| column == "condition") {
+        let mut groups: BTreeMap<String, usize> = BTreeMap::new();
+        for sample in &dataset.samples {
+            if let Some(condition) = value(sample, "condition") {
+                *groups.entry(condition).or_default() += 1;
+            }
+        }
+        for (condition, count) in groups {
+            if count == 1 {
+                warnings.push(format!(
+                    "condition `{condition}` has only one sample, so it has no replicates"
+                ));
+            }
+        }
+    }
+    warnings
 }
 
 /// Sample names travel far: into CSV manifests, Nextflow's `meta.id`, and
@@ -572,6 +864,156 @@ mod tests {
         assert!(has("sample `s1` has no files"));
         assert!(has("sample `s1` is listed more than once"));
         assert!(has("does not exist"));
+    }
+
+    /// FileRecords as a scan would leave them, on `agent`'s machine.
+    async fn file_records(pool: &PgPool, agent: uuid::Uuid, paths: &[&str]) -> Vec<String> {
+        let mut ids = Vec::new();
+        for path in paths {
+            let id: uuid::Uuid = sqlx::query_scalar(
+                "INSERT INTO files (agent_id, path, size, digest, modified_at)
+                 VALUES ($1, $2, 7, $3, now()) RETURNING id",
+            )
+            .bind(agent)
+            .bind(path)
+            .bind(digest_of(path))
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            ids.push(id.to_string());
+        }
+        ids
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn creates_a_dataset_from_file_records_with_metadata(pool: PgPool) {
+        let state = ui_state(&pool).await;
+        let agent = setup(&pool).await;
+        let ids = file_records(
+            &pool,
+            agent.agent.id,
+            &["/d/wt_R1.fq", "/d/wt_R2.fq", "/d/ko_R1.fq", "/d/ko_R2.fq"],
+        )
+        .await;
+        // Grid order, not name order: wt before ko.
+        let body = json!({
+            "name": "Knockout",
+            "location": { "agent_id": agent.agent.id },
+            "columns": ["condition", "batch"],
+            "samples": [
+                { "sample": "wt", "files": [{ "file_id": ids[0] }, { "file_id": ids[1] }],
+                  "metadata": { "condition": "control", "batch": " " } },
+                { "sample": "ko", "files": [{ "file_id": ids[2] }, { "file_id": ids[3] }],
+                  "metadata": { "condition": "knockout", "batch": "b1" } }
+            ]
+        });
+        let reply = call(&state, "POST", "/api/datasets", Some(DEV_TOKEN), Some(body)).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.json());
+
+        let path = format!(
+            "/api/datasets/{}",
+            reply.json()["dataset_id"].as_str().unwrap()
+        );
+        let view = call(&state, "GET", &path, Some(DEV_TOKEN), None)
+            .await
+            .json();
+        assert_eq!(view["columns"], json!(["condition", "batch"]));
+        assert_eq!(view["samples"][0]["sample"], "wt");
+        // The blank cell isn't stored.
+        assert_eq!(
+            view["samples"][0]["metadata"],
+            json!({ "condition": "control" })
+        );
+        assert_eq!(view["samples"][1]["metadata"]["batch"], "b1");
+        let wt = &view["samples"][0]["files"];
+        assert_eq!(wt[0]["uri"], "/d/wt_R1.fq");
+        assert_eq!(wt[0]["file_id"], ids[0]);
+        assert_eq!(wt[0]["digest"], digest_of("/d/wt_R1.fq"));
+        assert_eq!(wt[1]["size"], 7);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn check_lists_errors_and_warnings_without_creating_anything(pool: PgPool) {
+        let state = ui_state(&pool).await;
+        let agent = setup(&pool).await;
+        let other = create_agent(&pool, ENV, "other").await;
+        let mine = file_records(&pool, agent.agent.id, &["/d/a.fq", "/d/b.fq", "/d/c.fq"]).await;
+        let theirs = file_records(&pool, other.agent.id, &["/elsewhere/x.fq"]).await;
+        let body = json!({
+            "name": "Check me",
+            "location": { "agent_id": agent.agent.id },
+            "columns": ["condition", "id", "condition"],
+            "samples": [
+                { "sample": "a", "files": [{ "file_id": mine[0] }], "metadata": { "condition": "treated" } },
+                { "sample": "b", "files": [{ "file_id": mine[1] }, { "file_id": mine[0] }],
+                  "metadata": { "condition": "control", "colour": "red" } },
+                { "sample": "c", "files": [{ "file_id": theirs[0] }],
+                  "metadata": { "condition": "control" } },
+                { "sample": "d", "files": [{ "file_id": uuid::Uuid::new_v4() }] }
+            ]
+        });
+
+        let reply = call(
+            &state,
+            "POST",
+            "/api/datasets/check",
+            Some(DEV_TOKEN),
+            Some(body),
+        )
+        .await;
+
+        assert_eq!(reply.status, StatusCode::OK);
+        let errors: Vec<String> = serde_json::from_value(reply.json()["errors"].clone()).unwrap();
+        let has = |text: &str| errors.iter().any(|error| error.contains(text));
+        assert!(has("all single-end or all paired"), "{errors:#?}");
+        assert!(has("`colour`, which is not a column"), "{errors:#?}");
+        assert!(has("column `id` must start"), "{errors:#?}");
+        assert!(
+            has("column `condition` is listed more than once"),
+            "{errors:#?}"
+        );
+        assert!(has("on another agent's machine"), "{errors:#?}");
+        assert!(has("was not found by any scan"), "{errors:#?}");
+        assert!(has("/d/a.fq is used 2 times"), "{errors:#?}");
+        assert_eq!(errors.len(), 7, "{errors:#?}");
+        let warnings: Vec<String> =
+            serde_json::from_value(reply.json()["warnings"].clone()).unwrap();
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("condition `treated` has only one sample"))
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("`condition` is empty for 1 sample"))
+        );
+
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM datasets")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn column_names() {
+        for good in ["condition", "batch_2", "Replicate"] {
+            assert!(super::is_valid_column(good), "{good}");
+        }
+        for bad in [
+            "",
+            "id",
+            "sample",
+            "single_end",
+            "2nd",
+            "_x",
+            "a-b",
+            "a b",
+            &"x".repeat(33),
+        ] {
+            assert!(!super::is_valid_column(bad), "{bad:?}");
+        }
     }
 
     #[sqlx::test(migrations = "./migrations")]

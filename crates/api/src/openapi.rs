@@ -179,6 +179,7 @@ mod tests {
             [
                 "/api/compute-envs",
                 "/api/datasets",
+                "/api/datasets/check",
                 "/api/datasets/{id}",
                 "/api/inventories",
                 "/api/inventories/{id}",

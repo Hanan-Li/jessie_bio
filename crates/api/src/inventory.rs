@@ -41,6 +41,7 @@ use crate::AppState;
 use crate::agents::Agent;
 use crate::error::{ApiError, ErrorBody};
 use crate::queue::{HEARTBEAT_EVERY_SECS, LEASE_SECS};
+use crate::samplesheet;
 use crate::users::User;
 
 /// Two tries: a browse or scan is cheap to ask for again, and a person is
@@ -307,11 +308,54 @@ struct ScanView {
     files: Vec<FileView>,
     /// The scan stopped early (too many files, or folders too deep).
     truncated: bool,
+    /// Samples suggested from the file names (`samplesheet::propose`):
+    /// where the samplesheet builder's grid starts.
+    proposed: ProposedView,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+struct ProposedView {
+    /// In name order; each with one file (single-end) or two (R1, R2).
+    samples: Vec<ProposedSampleView>,
+    /// Files in no sample: in a paired scan, those without a mate.
+    left_out: Vec<Uuid>,
+    /// Why files were left out or samples renamed.
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+struct ProposedSampleView {
+    sample: String,
+    file_ids: Vec<Uuid>,
+}
+
+fn proposed_view(files: &[FileView]) -> ProposedView {
+    let found: Vec<samplesheet::Found> = files
+        .iter()
+        .map(|file| samplesheet::Found {
+            file_id: file.file_id,
+            path: file.path.clone(),
+        })
+        .collect();
+    let proposal = samplesheet::propose(&found);
+    ProposedView {
+        samples: proposal
+            .samples
+            .into_iter()
+            .map(|sample| ProposedSampleView {
+                sample: sample.sample,
+                file_ids: sample.files,
+            })
+            .collect(),
+        left_out: proposal.left_out,
+        warnings: proposal.warnings,
+    }
 }
 
 /// A FileRecord: a file an agent found and hashed. Datasets made in the
 /// samplesheet builder point at these by id.
 #[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
+#[schema(as = ScannedFileView)]
 struct FileView {
     file_id: Uuid,
     /// Absolute, on the agent's machine.
@@ -398,7 +442,12 @@ async fn inventory(
             .bind(id)
             .fetch_all(&state.pool)
             .await?;
-            scan = Some(ScanView { files, truncated });
+            let proposed = proposed_view(&files);
+            scan = Some(ScanView {
+                files,
+                truncated,
+                proposed,
+            });
         }
         None => {}
     }
@@ -935,6 +984,13 @@ mod tests {
             assert_eq!(found.len(), 2);
             assert_eq!(found[0]["path"], files[0].0);
             assert_eq!(found[1]["size"], 3);
+            // Paired up and named from the file names.
+            let proposed = &done["scan"]["proposed"];
+            assert_eq!(proposed["samples"][0]["sample"], "A");
+            assert_eq!(
+                proposed["samples"][0]["file_ids"],
+                json!([found[0]["file_id"], found[1]["file_id"]])
+            );
             seen.push(found);
         }
         // The second scan found the same FileRecords, not new ones.

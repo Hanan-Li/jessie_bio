@@ -53,6 +53,7 @@ pub mod pipelines;
 pub mod queue;
 pub mod run_files;
 pub mod runs;
+pub mod samplesheet;
 pub mod templates;
 #[cfg(test)]
 mod testing;
