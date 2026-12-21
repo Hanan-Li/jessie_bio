@@ -182,16 +182,17 @@ mod tests {
         assert_eq!(
             report,
             SyncReport {
-                published: 9,
+                published: 12,
                 unchanged: 0
             }
         );
-        assert_eq!(count(&pool, "SELECT count(*) FROM node_specs").await, 9);
+        assert_eq!(count(&pool, "SELECT count(*) FROM node_specs").await, 12);
         assert_eq!(
             count(&pool, "SELECT count(*) FROM blobs").await,
-            5,
-            "FastQC (shared by 0.1.0 and 0.2.0), MultiQC (shared by its three \
-             versions), fastp and the two Salmon modules; the Reference step has none"
+            6,
+            "FastQC (shared by its three versions), MultiQC (shared by its three \
+             versions), fastp (shared by two), Salmon index and the two Salmon quant \
+             modules; the Reference step has none"
         );
     }
 
@@ -204,10 +205,10 @@ mod tests {
             report,
             SyncReport {
                 published: 0,
-                unchanged: 9
+                unchanged: 12
             }
         );
-        assert_eq!(count(&pool, "SELECT count(*) FROM blobs").await, 5);
+        assert_eq!(count(&pool, "SELECT count(*) FROM blobs").await, 6);
     }
 
     /// Two replicas starting together. The first is mid-sync (its
@@ -230,7 +231,7 @@ mod tests {
         };
         let mut first = pool.begin().await.unwrap();
         let report = sync_in(&mut first, library(), SHA).await.unwrap();
-        assert_eq!(report.published, 9);
+        assert_eq!(report.published, 12);
 
         // `tokio::spawn` runs the second sync as its own task, so it can
         // block in Postgres while this test carries on. The task must own
@@ -262,7 +263,7 @@ mod tests {
             report,
             SyncReport {
                 published: 0,
-                unchanged: 9
+                unchanged: 12
             }
         );
     }
@@ -284,7 +285,7 @@ mod tests {
         );
         assert_eq!(
             count(&pool, "SELECT count(*) FROM blobs").await,
-            5,
+            6,
             "the edited module's blob was rolled back"
         );
     }

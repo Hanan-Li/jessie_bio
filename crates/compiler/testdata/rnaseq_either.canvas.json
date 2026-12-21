@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    { "id": "reference_1", "spec": "reference_genome", "version": "0.1.0", "params": { "genome": "test_yeast" } },
+    { "id": "fastp_1", "spec": "fastp", "version": "0.2.0" },
+    { "id": "fastqc_1", "spec": "fastqc", "version": "0.3.0" },
+    { "id": "salmon_index_1", "spec": "salmon_index", "version": "0.1.0" },
+    { "id": "salmon_quant_1", "spec": "salmon_quant", "version": "0.2.0" },
+    { "id": "multiqc_1", "spec": "multiqc", "version": "0.3.0", "params": { "title": "RNA-seq QC" } }
+  ],
+  "edges": [
+    { "from": { "node": "reference_1", "port": "transcriptome" }, "to": { "node": "salmon_index_1", "port": "transcriptome" } },
+    { "from": { "node": "fastp_1", "port": "reads" }, "to": { "node": "fastqc_1", "port": "reads" } },
+    { "from": { "node": "fastp_1", "port": "reads" }, "to": { "node": "salmon_quant_1", "port": "reads" } },
+    { "from": { "node": "salmon_index_1", "port": "index" }, "to": { "node": "salmon_quant_1", "port": "index" } },
+    { "from": { "node": "fastp_1", "port": "json" }, "to": { "node": "multiqc_1", "port": "multiqc_files" } },
+    { "from": { "node": "fastqc_1", "port": "zip" }, "to": { "node": "multiqc_1", "port": "multiqc_files" } },
+    { "from": { "node": "salmon_quant_1", "port": "qc" }, "to": { "node": "multiqc_1", "port": "multiqc_files" } }
+  ]
+}

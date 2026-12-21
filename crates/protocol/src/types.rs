@@ -19,8 +19,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "format", rename_all = "snake_case")]
 pub enum SemanticType {
+    /// Sequencing reads. `paired` is `Some(true)` for pairs (R1 and R2 per
+    /// sample), `Some(false)` for single-end reads, and `None` only on a
+    /// node spec's port that takes either (docs/design/samplesheets.md §7).
+    /// The compiler settles every `None` before a job is made, so job
+    /// interfaces and manifests always say which. `None` is left out of
+    /// the JSON: `{"format": "fastq"}`.
+    //
+    // Leaving it out keeps documents written before "either" existed
+    // reading and writing exactly as before. `Option<bool>` is the
+    // type-level way to say "maybe a bool": the compiler then makes every
+    // reader handle the missing case.
     Fastq {
-        paired: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        paired: Option<bool>,
     },
     Bam {
         sorted: bool,
@@ -87,7 +99,7 @@ mod tests {
     fn parses_format_with_qualifiers() {
         let ty: SemanticType =
             serde_json::from_str(r#"{"format": "fastq", "paired": true}"#).unwrap();
-        assert_eq!(ty, SemanticType::Fastq { paired: true });
+        assert_eq!(ty, SemanticType::Fastq { paired: Some(true) });
     }
 
     #[test]
@@ -107,6 +119,21 @@ mod tests {
     }
 
     #[test]
+    fn fastq_without_paired_takes_either_and_writes_back_the_same() {
+        let ty: SemanticType = serde_json::from_str(r#"{"format": "fastq"}"#).unwrap();
+        assert_eq!(ty, SemanticType::Fastq { paired: None });
+        assert_eq!(serde_json::to_string(&ty).unwrap(), r#"{"format":"fastq"}"#);
+        // A concrete type writes exactly what older documents hold.
+        assert_eq!(
+            serde_json::to_string(&SemanticType::Fastq {
+                paired: Some(false)
+            })
+            .unwrap(),
+            r#"{"format":"fastq","paired":false}"#
+        );
+    }
+
+    #[test]
     fn an_unknown_format_reads_as_unknown() {
         let ty: SemanticType = serde_json::from_str(r#"{"format": "cram", "level": 3}"#).unwrap();
         assert_eq!(ty, SemanticType::Unknown);
@@ -117,7 +144,7 @@ mod tests {
         assert!(SemanticType::HtmlReport.is_report());
         assert!(SemanticType::ReportArtifact.is_report());
         assert!(!SemanticType::QcReport.is_report());
-        assert!(!SemanticType::Fastq { paired: true }.is_report());
+        assert!(!SemanticType::Fastq { paired: Some(true) }.is_report());
         assert!(!SemanticType::Unknown.is_report());
     }
 

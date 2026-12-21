@@ -139,7 +139,7 @@ async fn a_launched_run_is_leased_with_its_compiled_project(pool: PgPool) {
     );
     // The module blob is the one the node library published at startup:
     // stored once, shared by every project that uses it (and by FastQC
-    // 0.1.0 and 0.2.0, whose module files are the same).
+    // 0.1.0, 0.2.0 and 0.3.0, whose module files are the same).
     let modules: i64 =
         sqlx::query_scalar("SELECT count(*) FROM node_specs n WHERE n.module_digest = $1")
             .bind(
@@ -150,7 +150,7 @@ async fn a_launched_run_is_leased_with_its_compiled_project(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(modules, 2);
+    assert_eq!(modules, 3);
 
     // The job is pinned to the agent whose disk holds the reads.
     let pinned: Option<Uuid> =
@@ -717,4 +717,116 @@ async fn a_reference_steps_files_are_downloads_in_the_lease(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(pinned, None);
+}
+
+/// A dataset on `agent` with one file per sample.
+async fn single_end_reads(state: &AppState, agent: &TestAgent) -> Value {
+    let file = |name: &str| json!({ "uri": format!("/data/se/{name}"), "digest": digest_of(name), "size": 1 });
+    let body = json!({
+        "name": "single-end reads",
+        "location": { "agent_id": agent.agent.id },
+        "samples": [
+            { "sample": "a", "files": [file("a.fq")] },
+            { "sample": "b", "files": [file("b.fq")] },
+        ]
+    });
+    let reply = call(state, "POST", "/api/datasets", Some(DEV_TOKEN), Some(body)).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.json());
+    reply.json()["dataset_id"].clone()
+}
+
+/// The reads input type each job of the run was given (job.json's
+/// interface), by input name.
+async fn read_types(pool: &PgPool, run_id: &str) -> Vec<(String, Value)> {
+    let interfaces: Vec<Value> =
+        sqlx::query_scalar("SELECT interface FROM jobs WHERE run_id = $1 ORDER BY job_index")
+            .bind(Uuid::parse_str(run_id).unwrap())
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    interfaces
+        .iter()
+        .flat_map(|interface| {
+            let ports = interface["inputs"].as_array().unwrap().iter();
+            ports.chain(interface["outputs"].as_array().unwrap().iter())
+        })
+        .filter(|port| port["type"]["format"] == "fastq")
+        .map(|port| {
+            (
+                port["name"].as_str().unwrap().to_string(),
+                port["type"].clone(),
+            )
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_step_that_takes_either_is_settled_by_its_dataset(pool: PgPool) {
+    let Ready {
+        state,
+        agent,
+        mut launch,
+    } = ready(&pool).await;
+    // fastp 0.2.0 → FastQC 0.3.0: both take paired or single-end reads.
+    let canvas = json!({
+        "nodes": [
+            { "id": "fastp_1", "spec": "fastp", "version": "0.2.0" },
+            { "id": "fastqc_1", "spec": "fastqc", "version": "0.3.0" },
+        ],
+        "edges": [{ "from": { "node": "fastp_1", "port": "reads" }, "to": { "node": "fastqc_1", "port": "reads" } }],
+    });
+    launch["pipeline_version_id"] = json!(save_pipeline(&state, canvas).await);
+    let paired = launch["inputs"]["fastqc_1__reads"].clone();
+
+    for (dataset, is_paired) in [
+        (single_end_reads(&state, &agent).await, false),
+        (paired, true),
+    ] {
+        launch["inputs"] = json!({ "fastp_1__reads": dataset });
+        let reply = launch_run(&state, launch.clone()).await;
+        assert_eq!(reply.status, StatusCode::CREATED, "{:?}", reply.json());
+
+        // Every reads port in the job is settled: no "either" reaches an agent.
+        let run_id = reply.json()["run_id"].as_str().unwrap().to_string();
+        let types = read_types(&pool, &run_id).await;
+        assert_eq!(types.len(), 2, "{types:?}"); // the run input and fastp's output
+        for (name, ty) in types {
+            assert_eq!(
+                ty,
+                json!({ "format": "fastq", "paired": is_paired }),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn single_end_reads_cannot_reach_a_step_that_takes_pairs(pool: PgPool) {
+    let Ready {
+        state,
+        agent,
+        mut launch,
+    } = ready(&pool).await;
+    // fastp 0.2.0 passes on what it gets; FastQC 0.2.0 only takes pairs.
+    let canvas = json!({
+        "nodes": [
+            { "id": "fastp_1", "spec": "fastp", "version": "0.2.0" },
+            { "id": "fastqc_1", "spec": "fastqc", "version": "0.2.0" },
+        ],
+        "edges": [{ "from": { "node": "fastp_1", "port": "reads" }, "to": { "node": "fastqc_1", "port": "reads" } }],
+    });
+    // Saving is fine: with paired reads it would run.
+    launch["pipeline_version_id"] = json!(save_pipeline(&state, canvas).await);
+    launch["inputs"] = json!({ "fastp_1__reads": single_end_reads(&state, &agent).await });
+
+    let reply = launch_run(&state, launch).await;
+
+    assert_eq!(reply.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let details = &reply.json()["error"]["details"];
+    assert_eq!(details.as_array().unwrap().len(), 1, "{details}");
+    assert_eq!(details[0]["code"], "reads_dont_fit");
+    assert_eq!(details[0]["from"], "fastp_1.reads");
+    assert_eq!(details[0]["to"], "fastqc_1.reads");
+    assert_eq!(details[0]["given"], "single-end");
+    assert_eq!(details[0]["needed"], "paired");
 }

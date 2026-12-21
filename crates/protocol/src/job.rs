@@ -91,7 +91,7 @@ mod tests {
             inputs: vec![JobInput {
                 name: data_name("fastqc_1", "reads"),
                 cardinality: Cardinality::PerSample,
-                ty: SemanticType::Fastq { paired: true },
+                ty: SemanticType::Fastq { paired: Some(true) },
                 source: InputSource::Run {
                     node: "fastqc_1".to_string(),
                     port: "reads".to_string(),

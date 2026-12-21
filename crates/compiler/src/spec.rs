@@ -78,6 +78,13 @@ pub struct PortSpec {
     /// Left out of the JSON when false, so older specs hash as before.
     #[serde(default, skip_serializing_if = "is_false")]
     pub many: bool,
+    /// On an output whose type is FASTQ that takes either: the input whose
+    /// pairedness it carries on, like fastp's trimmed reads, which are
+    /// paired exactly when the reads in were (docs/design/samplesheets.md
+    /// §7). Left out of the JSON when absent, so older specs hash as
+    /// before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
 }
 
 /// For `skip_serializing_if`, which takes a function of `&T`.
@@ -247,7 +254,10 @@ mod tests {
                 }
             }
         );
-        assert_eq!(spec.inputs[0].ty, SemanticType::Fastq { paired: true });
+        assert_eq!(
+            spec.inputs[0].ty,
+            SemanticType::Fastq { paired: Some(true) }
+        );
         assert_eq!(spec.outputs[0].cardinality, Cardinality::PerSample);
     }
 

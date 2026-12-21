@@ -126,7 +126,16 @@ The file-id form is the builder's. The raw-path form (`uri`, `digest`, `size`) s
 
 ## 7. Single-end steps
 
-quantification.md §5 promised these with M4, when single-end datasets can be made in the UI. Every FASTQ step today takes paired reads. A port typed `FASTQ` with no `paired` qualifier accepts either, and an output declared to *follow* an input (`"follows": "reads"`) takes that input's pairedness. The compiler works out each such output's concrete type in its validation pass, walking the graph in order, so everything after validation still sees only `Fastq { paired }`. New versions: `fastqc` 0.3.0, `fastp` 0.2.0, `salmon_quant` 0.2.0, and the template moves to them. Their modules already read `meta.single_end`.
+quantification.md §5 promised these with M4, when single-end datasets can be made in the UI. Every FASTQ step today takes paired reads. A port typed `FASTQ` with no `paired` qualifier accepts either, and an output declared to *follow* an input (`"follows": "reads"`) takes that input's pairedness. In the protocol, `paired` is an `Option<bool>`, left out of the JSON when it is `None`, so older documents read and write as before.
+
+Which reads a run gets is known only from its datasets, so the compiler settles these types twice (`compiler/src/resolve.rs`), walking the graph in topological order and checking every edge again with the settled types:
+
+- **At validation**, with no datasets: whatever the steps alone decide, such as fastp 0.1.0's paired output feeding a step that takes either. An edge that may be right with some dataset is accepted (`can_connect` treats an open side as "maybe"), and the palette's `connects_to` lists it.
+- **At launch**, with each run input's pairedness from its dataset (every sample with two files: paired; every sample with one: single-end). The API then plans again, so job interfaces and generated code only ever carry `Fastq { paired: Some(..) }`. A step that takes only pairs fed single-end reads (or the reverse) is the launch problem `reads_dont_fit`, naming both ends.
+
+An unsettled type reaches codegen only in an export made without a dataset. There the generated code decides per sample: `single_end: files.size() == 1`.
+
+New versions: `fastqc` 0.3.0, `fastp` 0.2.0 (its trimmed `reads` follow its input), `salmon_quant` 0.2.0, and the template moves to them. Their modules already read `meta.single_end`. Salmon's library types in the `lib_type` choices (`IU`, `ISR`, `ISF`) describe pairs, so for single-end reads the 0.2.0 module drops the leading `I` (`ISR` → `SR`, `IU` → `U`). Checked with a real run on single-end test reads: Salmon ran with `--libType U` and mapped about 79% of reads.
 
 ## 8. Open questions
 

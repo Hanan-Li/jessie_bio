@@ -171,4 +171,21 @@ describe("launch", () => {
       "A problem this UI doesn't know yet",
     ]);
   });
+
+  it("names the step that can't take the dataset's reads", () => {
+    const { general } = launchProblems([
+      {
+        code: "reads_dont_fit",
+        message: "…",
+        from: "fastp_1.reads",
+        to: "fastqc_1.reads",
+        given: "single-end",
+        needed: "paired",
+      },
+    ]);
+    expect(general).toEqual([
+      "fastqc_1 takes paired reads, but with the chosen dataset it gets single-end reads. " +
+        "Choose a dataset of paired reads, or use a version of fastqc_1 that takes either.",
+    ]);
+  });
 });

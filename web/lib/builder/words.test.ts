@@ -8,6 +8,9 @@ describe("typeInWords", () => {
       "FASTQ, paired, one per sample",
     );
     expect(typeInWords({ format: "fastq", paired: false })).toBe("FASTQ, single-end");
+    expect(typeInWords({ format: "fastq" }, "per_sample")).toBe(
+      "FASTQ, paired or single-end, one per sample",
+    );
     expect(typeInWords({ format: "bam", sorted: true, indexed: false }, "per_sample")).toBe(
       "BAM, sorted, one per sample",
     );

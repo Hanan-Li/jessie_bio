@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::canvas::Canvas;
 use crate::pipeline_graph::{GraphEdge, GraphNode, PipelineGraph, Setting, Wiring};
+use crate::resolve::{ReadsIn, settle};
 use crate::spec::{NodeSpec, SpecRegistry};
 use crate::types::{SemanticType, can_connect};
 
@@ -197,6 +198,10 @@ pub fn validate(
         errors.push(ValidationError::Cycle {
             node: graph[cycle.node_id()].id.clone(),
         });
+    } else if errors.is_empty() {
+        // Settle what the steps alone decide about paired or single-end
+        // reads; datasets settle the rest at launch (resolve.rs).
+        errors.extend(settle(&mut graph, &ReadsIn::new()));
     }
 
     if errors.is_empty() {

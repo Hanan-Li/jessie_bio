@@ -237,7 +237,7 @@ fn reads_input() -> JobInput {
     JobInput {
         name: "fastqc_1__reads".to_string(),
         cardinality: Cardinality::PerSample,
-        ty: SemanticType::Fastq { paired: true },
+        ty: SemanticType::Fastq { paired: Some(true) },
         source: InputSource::Run {
             node: "fastqc_1".to_string(),
             port: "reads".to_string(),

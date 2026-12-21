@@ -1971,6 +1971,36 @@
           {
             "type": "object",
             "required": [
+              "from",
+              "to",
+              "given",
+              "needed",
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "reads_dont_fit"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "given": {
+                "type": "string"
+              },
+              "needed": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "job",
               "code"
             ],
@@ -2971,8 +3001,8 @@
         "oneOf": [
           {
             "type": "object",
+            "description": "Sequencing reads. `paired` is `Some(true)` for pairs (R1 and R2 per\nsample), `Some(false)` for single-end reads, and `None` only on a\nnode spec's port that takes either (docs/design/samplesheets.md §7).\nThe compiler settles every `None` before a job is made, so job\ninterfaces and manifests always say which. `None` is left out of\nthe JSON: `{\"format\": \"fastq\"}`.",
             "required": [
-              "paired",
               "format"
             ],
             "properties": {
@@ -2983,7 +3013,10 @@
                 ]
               },
               "paired": {
-                "type": "boolean"
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               }
             }
           },
@@ -3421,6 +3454,7 @@
         "type": "object",
         "required": [
           "cardinality",
+          "follows",
           "many",
           "name",
           "type"
@@ -3428,6 +3462,13 @@
         "properties": {
           "cardinality": {
             "$ref": "#/components/schemas/Cardinality"
+          },
+          "follows": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On an output of FASTQ that takes either: the input whose paired or\nsingle-end reads it passes on (docs/design/samplesheets.md §7).\n`null` everywhere else."
           },
           "many": {
             "type": "boolean",

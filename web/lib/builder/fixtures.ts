@@ -14,6 +14,7 @@ export const fastqc: NodeSpec = {
       type: { format: "fastq", paired: true },
       cardinality: "per_sample",
       many: false,
+      follows: null,
     },
   ],
   outputs: [
@@ -22,6 +23,7 @@ export const fastqc: NodeSpec = {
       type: { format: "html_report" },
       cardinality: "per_sample",
       many: false,
+      follows: null,
       connects_to: [],
     },
     {
@@ -29,6 +31,7 @@ export const fastqc: NodeSpec = {
       type: { format: "qc_report" },
       cardinality: "per_sample",
       many: false,
+      follows: null,
       connects_to: [{ spec: "multiqc", version: "0.1.0", port: "multiqc_files" }],
     },
   ],
@@ -45,6 +48,7 @@ export const multiqc: NodeSpec = {
       type: { format: "qc_report" },
       cardinality: "per_dataset",
       many: false,
+      follows: null,
     },
   ],
   outputs: [
@@ -53,6 +57,7 @@ export const multiqc: NodeSpec = {
       type: { format: "html_report" },
       cardinality: "per_dataset",
       many: false,
+      follows: null,
       connects_to: [],
     },
   ],
@@ -149,6 +154,7 @@ export const referenceGenome: NodeSpec = {
       type: { format: "transcriptome" },
       cardinality: "per_dataset",
       many: false,
+      follows: null,
       connects_to: [],
     },
   ],
