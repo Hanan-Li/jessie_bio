@@ -3,7 +3,7 @@
 A no-code, scientist-focused bioinformatics platform: a visual pipeline builder whose canvas compiles to Nextflow DSL2, a data platform with provenance, and hybrid cloud/on-prem execution through runner agents.
 
 - `docs/DESIGN.md`: the design overview (vision, product, architecture, deployment tiers, trust model, stack, roadmap, risks, open questions). Read it before making architectural changes. Known gaps are listed in §12.
-- `docs/design/`: one design doc per component: `compiler.md` (type system, compiler, node specs), `agent.md`, `protocol.md` (agent protocol, versioning), `control-plane.md` (queue, data model, auth), `api.md`, `reports.md` (report upload, storage, sandboxed viewing) and `quantification.md` (references, fastp, Salmon, directory outputs). New features get their own doc here as they are designed.
+- `docs/design/`: one design doc per component: `compiler.md` (type system, compiler, node specs), `agent.md`, `protocol.md` (agent protocol, versioning), `control-plane.md` (queue, data model, auth), `api.md`, `reports.md` (report upload, storage, sandboxed viewing), `quantification.md` (references, fastp, Salmon, directory outputs) and `samplesheets.md` (data roots, inventory flow, pairing, sample metadata). New features get their own doc here as they are designed.
 - Each fact lives in one doc; the others link to it. Update the doc that owns a decision when it changes.
 - `docs/UX.md`: the initial web UI design (screens, state vocabulary, the API it needs) and the frontend architecture (§10). Built in the order of its §8.
 - `docs/AI_ASSISTANT.md`: the AI assistant that builds pipelines from a chatbox (after P1, design only).

@@ -60,15 +60,7 @@ Compilation happens synchronously inside the request: the compiler takes millise
     { sample: "gut", files: [ { uri: "/data/ggal/ggal_gut_1.fq", digest: "sha256:…", size: 691873 }, … ] } ] }
   ```
 
-- **P1, with the samplesheet builder (DESIGN.md §3.5): the inventory flow.** A browser can't read a lab server's disk, so the agent there does the reading:
-  1. The scientist picks a compute environment and a folder on it.
-  2. The API creates an **inventory request**, a second kind of agent work next to running jobs, delivered through the same lease (so a scan whose agent dies is retried like a job).
-  3. The agent lists the folder, hashes each file with the same code it uses for outputs, reports progress in its heartbeats ("hashing 14 of 48 files"), and returns `{path, size, digest}` for each.
-  4. The API stores each file as a FileRecord (control-plane.md §2) with its digest and the agent that holds it.
-  5. The samplesheet builder shows the files: R1/R2 pairs detected, sample names extracted, an editable grid for conditions and replicates, and warnings (a missing mate, a condition with one replicate).
-  6. "Create dataset" sends samples that point to **FileRecord IDs, never raw paths**: every file in a dataset was found and hashed by an agent, so paths can't be mistyped and digests can't be wrong.
-
-  Safeguards: agents list only **data roots** configured by the sysadmin at install (e.g. `/data/sequencing`), with paths fully resolved before the check, so `..` or a symbolic link can't escape; without this, any UI user could browse the server through the agent. Hashing costs roughly 30–60 s per 30 GB file per core, so the agent hashes in parallel and remembers digests per (path, size, modification time, inode), like git's index or Bazel's file digest cache, re-checking a file's digest when a run actually uses it.
+- **P1, with the samplesheet builder (DESIGN.md §3.5): the inventory flow.** A browser can't read a lab server's disk, so the agent there does the reading: the scientist picks an agent and a folder inside one of its **data roots**, the agent lists and hashes the FASTQ files, the API records each as a FileRecord, and the samplesheet builder pairs them into samples with metadata columns. A dataset made this way points at FileRecord IDs, never raw paths. Inventory requests have their own lease endpoints rather than riding on the job lease, so a browse isn't stuck behind an hours-long job. Designed in [samplesheets.md](samplesheets.md) (M4).
 
 - **Managed tier: uploads.** A lab without a server uploads from the browser straight to the workspace's S3 bucket through short-lived upload URLs, so the bytes still bypass the API; an agent hashes each file on first use.
 
