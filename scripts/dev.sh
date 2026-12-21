@@ -13,7 +13,13 @@
 # (FastQC → MultiQC) and a small demo dataset (two samples of paired reads).
 # After that it reuses them. What it keeps between runs lives in `.dev/`
 # (git-ignored): the development token, the agent's token, the demo reads,
-# the agent's work directory, and each service's log. Delete `.dev/` and the
+# the agent's work directory, and each service's log.
+#
+# The agent reads data only from its data roots (docs/design/samplesheets.md
+# §2): the demo reads' folder, plus any folders in JESSIE_DATA_ROOTS
+# (colon-separated, like PATH), e.g. JESSIE_DATA_ROOTS=~/sequencing.
+#
+# Delete `.dev/` and the
 # database volume to start over:
 #
 #   rm -rf .dev && docker rm -f jessie-postgres && docker volume rm jessie-pgdata
@@ -29,7 +35,7 @@ mode=stub
 case "${1:-}" in
     "") ;;
     --real) mode=real ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "unexpected argument: $1 (try --help)" >&2; exit 2 ;;
 esac
 
@@ -189,8 +195,15 @@ fi
 say "start the agent ($mode runs)"
 stub=()
 [ "$mode" = stub ] && stub=(--stub)
+mkdir -p "$state/demo-reads"
+data_roots=(--data-root "$state/demo-reads")
+IFS=':' read -r -a extra_roots <<< "${JESSIE_DATA_ROOTS:-}"
+for root in "${extra_roots[@]}"; do
+    if [ -n "$root" ]; then data_roots+=(--data-root "$root"); fi
+done
 JESSIE_AGENT_TOKEN=$(cat "$state/agent-token") \
-    setsid "$agent" serve --server "$api_url" --work-dir "$state/agent" "${stub[@]}" \
+    setsid "$agent" serve --server "$api_url" --work-dir "$state/agent" \
+        "${data_roots[@]}" "${stub[@]}" \
     > "$state/logs/agent.log" 2>&1 &
 pids+=($!)
 sleep 1

@@ -26,6 +26,7 @@
 mod blobs;
 mod client;
 mod collect;
+mod data_roots;
 #[cfg(test)]
 mod fake_server;
 mod hashing;
@@ -51,6 +52,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::blobs::BlobCache;
 use crate::client::Client;
+use crate::data_roots::DataRoots;
 use crate::references::ReferenceStore;
 use crate::run::{Outcome, StopReason};
 use crate::stage::{InputArg, StagedRun};
@@ -135,6 +137,12 @@ enum Command {
         /// ~/.cache/jessie-agent/references].
         #[arg(long)]
         references_dir: Option<PathBuf>,
+        /// A folder this agent may read data from; repeat for several. Job
+        /// inputs (and, later, folders browsed from the UI) must be inside
+        /// one, after symbolic links and `..` are resolved. At least one is
+        /// required.
+        #[arg(long = "data-root", value_name = "DIR", required = true)]
+        data_roots: Vec<PathBuf>,
         /// Stub runs: modules' `stub:` blocks, Docker off.
         #[arg(long)]
         stub: bool,
@@ -204,8 +212,11 @@ async fn main() -> anyhow::Result<ExitCode> {
             work_dir,
             cache_dir,
             references_dir,
+            data_roots,
             stub,
         } => {
+            // Before preflight: a mistyped data root is the quicker fix.
+            let data_roots = DataRoots::new(&data_roots)?;
             if check(!stub).await != ExitCode::SUCCESS {
                 return Ok(ExitCode::from(ENVIRONMENT_FAILED));
             }
@@ -219,6 +230,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             };
             let config = serve::Config {
                 work_dir: std::path::absolute(&work_dir).context("resolving --work-dir")?,
+                data_roots,
                 stub,
                 nextflow: PathBuf::from("nextflow"),
                 grace: GRACE,
@@ -226,10 +238,17 @@ async fn main() -> anyhow::Result<ExitCode> {
             let client = Client::new(&server, &token)?;
             let signals = serve::listen_for_signals()?;
             println!(
-                "serving jobs from {server}; work in {}, blob cache in {}, references in {}",
+                "serving jobs from {server}; work in {}, blob cache in {}, references in {}, data roots: {}",
                 config.work_dir.display(),
                 cache_dir.display(),
-                references_dir.display()
+                references_dir.display(),
+                config
+                    .data_roots
+                    .roots()
+                    .iter()
+                    .map(|root| root.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
             let references = ReferenceStore::new(references_dir)?;
             serve::serve(
