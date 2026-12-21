@@ -127,11 +127,13 @@ pub async fn serve(
     // run in a task of their own beside this loop, so a scientist never
     // waits for a job to finish (docs/design/samplesheets.md §3). The task
     // gets owned clones: it may outlive any borrow here.
+    // One digest cache, shared (`Arc`) by the inventory task and the job
+    // loop, which checks dataset files through it before each job.
     let digests = Arc::new(DigestCache::load(config.digest_cache.clone()));
     let inventory = tokio::spawn(inventory::inventory_loop(
         client.clone(),
         config.data_roots.clone(),
-        digests,
+        digests.clone(),
         signals.clone(),
     ));
     let mut delay = POLL_MIN;
@@ -145,7 +147,7 @@ pub async fn serve(
         match polled {
             Ok(Some(lease)) => {
                 delay = POLL_MIN;
-                run_leased(client, cache, references, config, &signals, lease).await?;
+                run_leased(client, cache, references, &digests, config, &signals, lease).await?;
                 continue;
             }
             Ok(None) => {}
@@ -168,6 +170,7 @@ async fn run_leased(
     client: &Client,
     cache: &BlobCache,
     references: &ReferenceStore,
+    digests: &DigestCache,
     config: &Config,
     signals: &Signals,
     lease: LeaseResponse,
@@ -191,7 +194,7 @@ async fn run_leased(
     ));
 
     let result = run_job(
-        client, cache, references, config, signals, &lease, command_rx,
+        client, cache, references, digests, config, signals, &lease, command_rx,
     )
     .await;
     let result = match result {
@@ -228,10 +231,15 @@ async fn run_leased(
 
 /// Prepare, stage, run and collect. `None` means the lease was lost, so
 /// there is nothing to report.
+// Clippy flags functions with more than 7 arguments as a hint to group
+// them in a struct. These are the job loop's shared pieces, each used
+// separately below; a struct holding them would only be passed through.
+#[allow(clippy::too_many_arguments)]
 async fn run_job(
     client: &Client,
     cache: &BlobCache,
     references: &ReferenceStore,
+    digests: &DigestCache,
     config: &Config,
     signals: &Signals,
     lease: &LeaseResponse,
@@ -249,6 +257,27 @@ async fn run_job(
             job_dir::prepare(&config.work_dir, lease, cache, client, references, &allowed).await
         }
         Err(error) => Err(PrepareError::Io(error)),
+    };
+    // Dataset files must be what they were when they were added
+    // (docs/design/samplesheets.md §6). After `prepare`, which has already
+    // refused files outside the data roots.
+    let prepared = match prepared {
+        Ok(job) => {
+            let checked = job_dir::check_unchanged(
+                lease,
+                &config.data_roots,
+                digests,
+                lease.settings.hash_algorithm,
+            )
+            .await;
+            // Remember what was hashed, for the next job or scan. Losing
+            // it only costs time, so a failure to save is a warning.
+            if let Err(error) = digests.save().await {
+                eprintln!("warning: saving the digest cache failed: {error:#}");
+            }
+            checked.map(|()| job).map_err(PrepareError::BadLease)
+        }
+        Err(error) => Err(error),
     };
     let job = match prepared {
         Ok(job) => job,

@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use protocol::blob::{BlobError, Tree};
+use protocol::digest::HashAlgorithm;
 use protocol::job::JobInterface;
 use protocol::lease::{LeaseResponse, ResolvedInput};
 use protocol::manifest::{Manifest, SampleFiles};
@@ -29,6 +30,7 @@ use tokio::fs;
 
 use crate::blobs::{BlobCache, BlobSource};
 use crate::data_roots::DataRoots;
+use crate::digest_cache::DigestCache;
 use crate::references::{FetchError, ReferenceStore};
 use crate::stage::InputArg;
 
@@ -176,6 +178,65 @@ async fn check_inside(lease: &LeaseResponse, allowed: &DataRoots) -> Result<(), 
         for file in &resolved.files {
             if let Err(problem) = allowed.resolve(Path::new(&file.uri)).await {
                 problems.push(problem);
+            }
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems)
+    }
+}
+
+/// Every dataset file (an input inside `datasets`, the data roots) must
+/// still be what it was when it was scanned or registered: the same size
+/// and digest (docs/design/samplesheets.md §6, "Digests at use"). The
+/// digest comes through the agent's digest cache, so a file untouched
+/// since it was scanned isn't read again. A changed file fails the same
+/// way on every attempt, so it is a bad lease; every one is listed.
+///
+/// Earlier jobs' outputs and downloaded references are checked elsewhere
+/// (by the collector and the reference store), so only files under the
+/// data roots are checked here.
+pub async fn check_unchanged(
+    lease: &LeaseResponse,
+    datasets: &DataRoots,
+    digests: &DigestCache,
+    algorithm: HashAlgorithm,
+) -> Result<(), Vec<String>> {
+    let mut problems = Vec::new();
+    for resolved in lease.inputs.values() {
+        for file in &resolved.files {
+            if ReferenceStore::is_download(&file.uri) {
+                continue;
+            }
+            // Outside the data roots: not a dataset file (`check_inside`
+            // already vouched for it).
+            let Ok(path) = datasets.resolve(Path::new(&file.uri)).await else {
+                continue;
+            };
+            // The size first: free to read, and the usual sign of a change.
+            match fs::metadata(&path).await {
+                Ok(metadata) if metadata.len() != file.size => {
+                    problems.push(format!(
+                        "{} has changed since it was added to the dataset: it was {} bytes, now {}",
+                        file.uri,
+                        file.size,
+                        metadata.len()
+                    ));
+                    continue;
+                }
+                Ok(_) => {}
+                // Missing: staging reports that, with the other missing files.
+                Err(_) => continue,
+            }
+            match digests.digest(&path, algorithm).await {
+                Ok((digest, _)) if digest == file.digest => {}
+                Ok(_) => problems.push(format!(
+                    "{} has changed since it was added to the dataset: its content is different",
+                    file.uri
+                )),
+                Err(error) => problems.push(format!("{}: {error:#}", file.uri)),
             }
         }
     }
@@ -546,6 +607,53 @@ mod tests {
         .unwrap();
 
         assert_eq!(source.fetch_count(), fetched);
+    }
+
+    #[tokio::test]
+    async fn a_dataset_file_that_changed_since_it_was_added_is_refused() {
+        let data = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let (tree, interface, _) = project();
+        let lease = lease(tree, interface, reads(data.path()));
+        let roots = DataRoots::new(&[data.path().to_path_buf()]).unwrap();
+        let digests = DigestCache::load(work.path().join("digests.json"));
+
+        // As added: fine.
+        check_unchanged(&lease, &roots, &digests, SHA)
+            .await
+            .unwrap();
+
+        // Same size, different bytes: only the digest can tell.
+        std::fs::write(data.path().join("gut_1.fq"), "@x\n").unwrap();
+        // A different size: caught before hashing.
+        std::fs::write(data.path().join("liver_2.fq"), "@rr\n").unwrap();
+        let errors = check_unchanged(&lease, &roots, &digests, SHA)
+            .await
+            .unwrap_err();
+
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert!(errors[0].contains("gut_1.fq has changed") && errors[0].contains("content"));
+        assert!(
+            errors[1].contains("liver_2.fq has changed")
+                && errors[1].contains("was 3 bytes, now 4")
+        );
+    }
+
+    #[tokio::test]
+    async fn files_outside_the_data_roots_are_not_checked_here() {
+        // Earlier jobs' outputs, for example: the collector vouched for them.
+        let data = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (tree, interface, _) = project();
+        let mut files = reads(elsewhere.path());
+        files[0].digest = protocol::digest::digest_bytes(SHA, b"not this");
+        let lease = lease(tree, interface, files);
+        let roots = DataRoots::new(&[data.path().to_path_buf()]).unwrap();
+        let digests = DigestCache::load(data.path().join("digests.json"));
+
+        check_unchanged(&lease, &roots, &digests, SHA)
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

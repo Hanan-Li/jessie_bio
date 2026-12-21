@@ -303,4 +303,21 @@ tasks=$(jq '[.jobs[].tasks[] | select(.status == "completed")] | length' <<< "$s
 trimmed=$(jq '[.jobs[].outputs[] | select(.name == "fastp_1__reads")] | length' <<< "$status")
 [ "$trimmed" -eq 2 ] || fail "expected one trimmed file per sample, found $trimmed"
 
+echo "== a dataset file changed after it was added is refused (docs/design/samplesheets.md §6)"
+mkdir "$work/data/changed"
+echo "@C R1" > "$work/data/changed/C_R1.fastq"
+echo "@C R2" > "$work/data/changed/C_R2.fastq"
+changed=$(JESSIE_API="$api_url" "$repo/scripts/register-dataset.sh" \
+    --name "e2e changed" --agent "$agent_id" \
+    "C=$work/data/changed/C_R1.fastq,$work/data/changed/C_R2.fastq" 2> /dev/null)
+# Same size, different bytes: only the digest shows it.
+echo "@X R1" > "$work/data/changed/C_R1.fastq"
+run=$(post /api/runs "$(jq -n --arg pv "$pipeline_version" --arg env "$env_id" --arg ds "$changed" \
+    '{pipeline_version_id: $pv, compute_env: $env, inputs: {fastqc_1__reads: $ds}}')" \
+    | jq -r .run_id)
+wait_for_run "$run"
+[ "$state" = failed ] || fail "a run on a changed dataset file ended $state"
+jq -e '[.jobs[].warnings[] | select(contains("C_R1.fastq has changed"))] | length == 1' \
+    <<< "$status" > /dev/null || fail "expected a 'has changed' warning: $(jq -c '.jobs' <<< "$status")"
+
 echo "e2e OK"
