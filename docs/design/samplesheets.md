@@ -42,8 +42,8 @@ A FASTQ file is one named `*.fastq`, `*.fq`, `*.fastq.gz` or `*.fq.gz`; other fi
 
 ```
 POST /api/agent/inventory/lease            InventoryLeaseRequest → InventoryLease, or 204
-POST /api/agent/inventory/{id}/heartbeat   InventoryHeartbeat    → 200, or 409
-POST /api/agent/inventory/{id}/result      InventoryResult       → 200, or 409
+POST /api/agent/inventory/{id}/heartbeat   InventoryHeartbeat    → 204, or 409
+POST /api/agent/inventory/{id}/result      InventoryResult       → 200, 409, or 422 (an answer that doesn't fit the request)
 ```
 
 The semantics are the job lease's (protocol.md §1), reused rather than reinvented: a lease with an expiry renewed by heartbeats, fenced by `attempt`, all state changes as compare-and-set updates, and expired leases returned to the queue by the existing reaper. Differences:
@@ -60,8 +60,9 @@ InventoryLeaseRequest { agent_version, data_roots: ["/data/sequencing"] }
 InventoryLease        { inventory_id, attempt, kind: browse|scan, root, path,
                         hash_algorithm, heartbeat_every_secs }
 InventoryHeartbeat    { attempt, progress: "hashing 14 of 48 files" }
-InventoryResult       { attempt, outcome: listed   { folders: [name], files: [{ name, size }] }
-                                        | scanned  { files: [{ path, size, digest, modified }],
+InventoryResult       { attempt, outcome: listed   { folders: [name], files: [{ name, size }],
+                                                     truncated: bool }
+                                        | scanned  { files: [{ path, size, digest, modified_secs }],
                                                      truncated: bool }
                                         | failed   { reason } }
 ```
