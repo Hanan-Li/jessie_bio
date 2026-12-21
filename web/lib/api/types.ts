@@ -81,6 +81,29 @@ export type DatasetRunUse = Schemas["RunUse"];
 /** `GET /api/datasets/{id}`. Runs newest first. */
 export type DatasetView = Schemas["DatasetView"];
 
+/** `POST /api/datasets` and `POST /api/datasets/check`. */
+export type NewDataset = Schemas["NewDataset"];
+export type NewSample = Schemas["NewSample"];
+export type DatasetCreated = Schemas["DatasetCreated"];
+/** `POST /api/datasets/check`: errors stop create; warnings don't. */
+export type DatasetCheck = Schemas["DatasetCheck"];
+
+// ---------------------------------------------------------------------------
+// Inventory requests (crates/api/src/inventory.rs, docs/design/samplesheets.md §3)
+
+export type InventoryKind = Schemas["InventoryKind"];
+export type InventoryState = Schemas["InventoryState"];
+/** `POST /api/inventories`. */
+export type NewInventory = Schemas["NewInventory"];
+export type InventoryCreated = Schemas["InventoryCreated"];
+/** `GET /api/inventories/{id}`: a browse's `listing` or a scan's `scan` once done. */
+export type InventoryView = Schemas["InventoryView"];
+export type Listing = Schemas["ListingView"];
+/** A FileRecord a scan found: what a dataset made in the builder points at. */
+export type ScannedFile = Schemas["ScannedFileView"];
+/** Samples suggested from file names, where the grid starts. */
+export type ProposedSamples = Schemas["ProposedView"];
+
 /** `online`: polled in the last minute or running a job (decided by the server). */
 export type AgentStatus = Schemas["AgentStatus"];
 export type AgentView = Schemas["AgentView"];

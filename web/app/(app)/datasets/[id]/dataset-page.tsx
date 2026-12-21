@@ -81,6 +81,9 @@ function DatasetDetails({ dataset }: { dataset: DatasetView }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Sample</TableHead>
+                {dataset.columns.map((column) => (
+                  <TableHead key={column}>{column}</TableHead>
+                ))}
                 <TableHead>File</TableHead>
                 <TableHead className="text-right">Size</TableHead>
                 <TableHead>Digest</TableHead>
@@ -92,9 +95,20 @@ function DatasetDetails({ dataset }: { dataset: DatasetView }) {
                   <TableRow key={file.uri}>
                     {/* The sample's name once, spanning its files (R1, R2). */}
                     {index === 0 && (
-                      <TableCell rowSpan={sample.files.length} className="align-top font-medium">
-                        {sample.sample}
-                      </TableCell>
+                      <>
+                        <TableCell rowSpan={sample.files.length} className="align-top font-medium">
+                          {sample.sample}
+                        </TableCell>
+                        {dataset.columns.map((column) => (
+                          <TableCell
+                            key={column}
+                            rowSpan={sample.files.length}
+                            className="align-top"
+                          >
+                            {sample.metadata[column] ?? ""}
+                          </TableCell>
+                        ))}
+                      </>
                     )}
                     <TableCell className="font-mono text-xs" title={file.uri}>
                       {fileName(file.uri)}
