@@ -301,7 +301,7 @@ Guiding principle: **buy everything that isn't the product.** The product is the
 1. **M1 Reports plumbing:** agents upload report outputs; FastQC and MultiQC shown on the run graph in the sandboxed iframe; failed runs upload their Nextflow log. Designed in design/reports.md, built in the order of its §6. Done 2026-12-14 (#53–#57).
 2. **M2 Parameters:** typed parameters in specs, `ext.args` codegen, inspector forms; export-as-Nextflow. Done 2026-12-15 (#59–#63; design/compiler.md §4).
 3. **M3 Quantification:** references (§5.3), fastp, Salmon index and quant, `single_end` in `meta`, containers pinned by digest; the first half of the "Standard RNA-seq" template. Done 2026-12-20 (#65–#72; design/quantification.md).
-4. **M4 Samplesheet builder:** the inventory flow with agent data roots, sample metadata columns, the grid, single-end steps; replaces `register-dataset.sh` in the UI. Designed in design/samplesheets.md, built in the order of its §9.
+4. **M4 Samplesheet builder:** the inventory flow with agent data roots, sample metadata columns, the grid, single-end steps; replaces `register-dataset.sh` in the UI. Done 2026-12-21 (#74–#81; design/samplesheets.md).
 5. **M5 Differential expression:** DESeq2, shinyngs, GSEA, the DE table, the full template. The RNA-seq vertical slice is done here.
 6. **The AI assistant** (`docs/AI_ASSISTANT.md`) comes next, ahead of M6 and M7: it needs a real library and a template, not accounts (one budget on the development token until then).
 7. **M6 Cache:** stub runs marked first, then cache keys, pruning and the re-run preview (§5.2).

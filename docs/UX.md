@@ -16,7 +16,7 @@ The first web UI: what a scientist sees, built on the endpoints P0c already has 
 |---|---|---|
 | Parameter forms | Built in P1 M2 (docs/design/compiler.md §4) | The inspector shows a form for each setting of the step's version |
 | Opening a report or downloading a file | Outputs stay on the agent's disk (§4.1) | Each output with its size, digest and where it lives (agent, path), with a copy button |
-| Creating a dataset from the browser | Digests need the bytes; the inventory flow is P1 (§4.3) | Datasets are read-only, with the `register-dataset.sh` command to add one |
+| Creating a dataset from the browser | Digests need the bytes; the inventory flow is P1 (§4.3) | Built in P1 M4: the New dataset page (§4.6) |
 | Logs | The agent doesn't upload them | Failure reason, failed task and exit code, warnings |
 | Projects, users, roles | P1 (§8) | One implicit project; one signed-in "developer" |
 | Cache preview, analysis nodes, reports | §5.2, §3.7, §3.8 | Nothing |
@@ -94,6 +94,8 @@ Errors from the server's launch checks (`invalid_launch`, §4.3) are shown on th
 ### 4.6 Datasets
 
 List: name, samples, files, total size, where it is (agent and environment), registered. Dataset page: samples with their files (path, size, digest), the runs that used it (provenance from `run_inputs`), and **Run with this dataset**. "Add dataset" opens a panel explaining that datasets are registered from the machine that holds the files, with the `scripts/register-dataset.sh` command filled in for the chosen agent. The samplesheet builder (§3.5) replaces this panel in P1.
+
+As built in P1 M4 (design/samplesheets.md): **New dataset** (`/datasets/new`) picks the agent and, when it has several, the data folder; browses folders (breadcrumb, FASTQ files with sizes); **Scan this folder** shows the agent's progress ("hashing 12 of 40 files"), or the failure with **Try again**; then a grid of the proposed samples: an include checkbox, the name, R1/R2 pickers (one File column for single-end), and metadata columns (`condition` and `replicate` to start; rename, remove, add). Files left out are listed, and a Problems panel shows the API's `POST /api/datasets/check` answer 400 ms after the last edit. **Create** opens the new dataset, whose page shows the metadata columns. The command-line dialog stays behind a small **From the command line** button. Pure grid logic is in `web/lib/datasets/grid.ts`.
 
 ### 4.7 Compute
 
