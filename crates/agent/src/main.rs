@@ -27,9 +27,11 @@ mod blobs;
 mod client;
 mod collect;
 mod data_roots;
+mod digest_cache;
 #[cfg(test)]
 mod fake_server;
 mod hashing;
+mod inventory;
 mod job_dir;
 mod preflight;
 mod references;
@@ -130,7 +132,8 @@ enum Command {
         /// Where jobs run: each attempt gets `jobs/<job_id>/<attempt>/`.
         #[arg(long)]
         work_dir: PathBuf,
-        /// The blob cache [default: ~/.cache/jessie-agent/blobs].
+        /// The blob cache, and remembered file digests [default:
+        /// ~/.cache/jessie-agent/blobs].
         #[arg(long)]
         cache_dir: Option<PathBuf>,
         /// Downloaded reference genomes [default:
@@ -231,6 +234,9 @@ async fn main() -> anyhow::Result<ExitCode> {
             let config = serve::Config {
                 work_dir: std::path::absolute(&work_dir).context("resolving --work-dir")?,
                 data_roots,
+                // Beside the blobs: both only save work, and both can be
+                // deleted at any time.
+                digest_cache: cache_dir.join("digests.json"),
                 stub,
                 nextflow: PathBuf::from("nextflow"),
                 grace: GRACE,

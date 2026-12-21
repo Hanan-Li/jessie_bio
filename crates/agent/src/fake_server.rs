@@ -34,6 +34,8 @@ pub enum Heartbeats {
 pub struct Fake {
     /// Handed out one per lease call; when empty, 204.
     pub leases: VecDeque<Value>,
+    /// Inventory requests, handed out the same way.
+    pub inventory_leases: VecDeque<Value>,
     pub heartbeats: Heartbeats,
     /// Results for any attempt but this one are answered 409.
     pub current_attempt: u64,
@@ -43,7 +45,9 @@ pub struct Fake {
     /// Answer uploads 404, like a control plane from before P1.
     pub refuse_uploads: bool,
     /// Every request body received: ("lease" | "heartbeat <id>" |
-    /// "result <id>" | "upload <id>", body; an upload's body is its query).
+    /// "result <id>" | "upload <id>" | "inventory lease" |
+    /// "inventory heartbeat <id>" | "inventory result <id>", body; an
+    /// upload's body is its query).
     pub seen: Vec<(String, Value)>,
 }
 
@@ -90,6 +94,12 @@ pub async fn start(fake: Fake) -> (Shared, String) {
             put(upload).layer(DefaultBodyLimit::disable()),
         )
         .route("/api/agent/blobs/{digest}", get(blob))
+        .route("/api/agent/inventory/lease", post(inventory_lease))
+        .route(
+            "/api/agent/inventory/{id}/heartbeat",
+            post(inventory_heartbeat),
+        )
+        .route("/api/agent/inventory/{id}/result", post(inventory_result))
         .with_state(shared.clone());
     // Port 0: the operating system picks a free port.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -211,4 +221,52 @@ async fn blob(
         Some(bytes) => bytes.clone().into_response(),
         None => error(StatusCode::NOT_FOUND, "not_found", "no such blob"),
     }
+}
+
+async fn inventory_lease(
+    State(fake): State<Shared>,
+    headers: HeaderMap,
+    axum::Json(body): axum::Json<Value>,
+) -> Response {
+    if !authorized(&headers) {
+        return unauthorized();
+    }
+    let mut fake = fake.lock().unwrap();
+    fake.seen.push(("inventory lease".to_string(), body));
+    match fake.inventory_leases.pop_front() {
+        Some(lease) => axum::Json(lease).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
+async fn inventory_heartbeat(
+    State(fake): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    axum::Json(body): axum::Json<Value>,
+) -> Response {
+    if !authorized(&headers) {
+        return unauthorized();
+    }
+    fake.lock()
+        .unwrap()
+        .seen
+        .push((format!("inventory heartbeat {id}"), body));
+    StatusCode::NO_CONTENT.into_response()
+}
+
+async fn inventory_result(
+    State(fake): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    axum::Json(body): axum::Json<Value>,
+) -> Response {
+    if !authorized(&headers) {
+        return unauthorized();
+    }
+    fake.lock()
+        .unwrap()
+        .seen
+        .push((format!("inventory result {id}"), body));
+    axum::Json(json!({ "state": "done" })).into_response()
 }

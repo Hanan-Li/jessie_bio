@@ -6,6 +6,10 @@
 //! PUT  /api/agent/jobs/{id}/files/{d}   → 204 (a report or log, by digest)
 //! POST /api/agent/jobs/{id}/result       → 200, or 409 (stale attempt)
 //! GET  /api/agent/blobs/{digest}         → the blob's bytes
+//!
+//! POST /api/agent/inventory/lease             → an inventory request, or 204
+//! POST /api/agent/inventory/{id}/heartbeat    → 204, or 409 (lease lost)
+//! POST /api/agent/inventory/{id}/result       → 200, 409 (stale) or 422 (refused)
 //! ```
 //!
 //! The agent only ever calls out, so it works behind an institution's
@@ -23,6 +27,9 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use protocol::blob::BlobRef;
 use protocol::digest::Digest;
+use protocol::inventory::{
+    InventoryHeartbeat, InventoryLease, InventoryLeaseRequest, InventoryResult,
+};
 use protocol::lease::{
     HeartbeatAction, HeartbeatReply, HeartbeatRequest, LeaseRequest, LeaseResponse, ResultReport,
 };
@@ -188,6 +195,67 @@ impl Client {
             Ok(UploadOutcome::Refused(
                 error_from(response).await.to_string(),
             ))
+        } else {
+            Err(error_from(response).await)
+        }
+    }
+
+    /// Ask for inventory work (docs/design/samplesheets.md §3), reporting
+    /// this agent's data roots. `None`: nothing to do.
+    pub async fn inventory_lease(
+        &self,
+        data_roots: Vec<String>,
+    ) -> anyhow::Result<Option<InventoryLease>> {
+        let request = InventoryLeaseRequest {
+            format_version: Default::default(),
+            agent_version: AGENT_VERSION.to_string(),
+            data_roots,
+        };
+        let response = self
+            .send(self.post("/api/agent/inventory/lease").json(&request))
+            .await?;
+        match response.status() {
+            StatusCode::NO_CONTENT => Ok(None),
+            StatusCode::OK => Ok(Some(
+                response
+                    .json()
+                    .await
+                    .context("reading the inventory lease")?,
+            )),
+            _ => Err(error_from(response).await),
+        }
+    }
+
+    /// Renew an inventory lease. `false`: the lease is lost, so stop.
+    pub async fn inventory_heartbeat(
+        &self,
+        id: &str,
+        beat: &InventoryHeartbeat,
+    ) -> anyhow::Result<bool> {
+        let path = format!("/api/agent/inventory/{id}/heartbeat");
+        let response = self.send(self.post(&path).json(beat)).await?;
+        match response.status() {
+            StatusCode::NO_CONTENT => Ok(true),
+            StatusCode::CONFLICT => Ok(false),
+            _ => Err(error_from(response).await),
+        }
+    }
+
+    /// Report an inventory result. A refusal (409 stale, 422 an answer the
+    /// control plane won't take) is final either way, so it is `Ok` with
+    /// the reason, for the log; `Err` is for what might work next time.
+    pub async fn inventory_result(
+        &self,
+        id: &str,
+        result: &InventoryResult,
+    ) -> anyhow::Result<Option<String>> {
+        let path = format!("/api/agent/inventory/{id}/result");
+        let response = self.send(self.post(&path).json(result)).await?;
+        let status = response.status();
+        if status == StatusCode::OK {
+            Ok(None)
+        } else if status.is_client_error() {
+            Ok(Some(error_from(response).await.to_string()))
         } else {
             Err(error_from(response).await)
         }
