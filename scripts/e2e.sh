@@ -244,4 +244,39 @@ jq -e '[.jobs[].warnings[] | select(contains("outside this agent'"'"'s data root
 jq -e '[.jobs[] | .attempt == 1] | all' <<< "$status" > /dev/null \
     || fail "a bad lease was retried: $(jq -c '[.jobs[].attempt]' <<< "$status")"
 
+echo "== browse and scan the data root (docs/design/samplesheets.md §3)"
+# The agent reports its data roots on its inventory polls, resolved.
+root=$(curl -sS --fail-with-body "$api_url/api/compute-envs" -H "$auth" \
+    | jq -r --arg agent "$agent_id" '.compute_envs[].agents[] | select(.id == $agent) | .data_roots[0]')
+[ "$root" = "$(realpath "$work/data")" ] || fail "the agent reported data root '$root'"
+
+# Ask for a browse or scan of the root; leaves the finished request in $inventory.
+inventory_of() {
+    local id deadline=$((SECONDS + 30))
+    id=$(post /api/inventories "$(jq -n --arg a "$agent_id" --arg r "$root" --arg k "$1" \
+        '{agent_id: $a, kind: $k, root: $r, path: ""}')" | jq -r .inventory_id)
+    while :; do
+        inventory=$(curl -sS --fail-with-body "$api_url/api/inventories/$id" -H "$auth") \
+            || fail "GET /api/inventories/$id failed: $inventory"
+        case $(jq -r .state <<< "$inventory") in
+            done) return ;;
+            failed) fail "the $1 failed: $(jq -r .error <<< "$inventory")" ;;
+        esac
+        [ "$SECONDS" -lt "$deadline" ] || fail "the $1 was not done after 30s"
+        sleep 0.5
+    done
+}
+
+inventory_of browse
+jq -e '[.listing.files[].name] == ["S1_R1.fastq", "S1_R2.fastq", "S2_R1.fastq", "S2_R2.fastq"]' \
+    <<< "$inventory" > /dev/null || fail "unexpected browse listing: $(jq -c .listing <<< "$inventory")"
+
+inventory_of scan
+[ "$(jq '.scan.files | length' <<< "$inventory")" -eq 4 ] \
+    || fail "expected 4 scanned files: $(jq -c .scan <<< "$inventory")"
+while IFS=$'\t' read -r path digest; do
+    [ "sha256:$(sha256sum "$path" | cut -d' ' -f1)" = "$digest" ] \
+        || fail "the scan recorded $digest for $path"
+done < <(jq -r '.scan.files[] | [.path, .digest] | @tsv' <<< "$inventory")
+
 echo "e2e OK"

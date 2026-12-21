@@ -27,6 +27,7 @@
 //! is slow.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use protocol::lease::{HeartbeatAction, HeartbeatRequest, LeaseResponse, ResultReport};
@@ -37,6 +38,8 @@ use tokio::sync::watch;
 use crate::blobs::BlobCache;
 use crate::client::{Client, HeartbeatOutcome, ResultOutcome};
 use crate::data_roots::DataRoots;
+use crate::digest_cache::DigestCache;
+use crate::inventory;
 use crate::job_dir::{self, PrepareError};
 use crate::references::ReferenceStore;
 use crate::run::{self, StopReason};
@@ -57,6 +60,8 @@ pub struct Config {
     pub work_dir: PathBuf,
     /// The folders this agent may read data from (`--data-root`).
     pub data_roots: DataRoots,
+    /// Where remembered digests are kept (`digest_cache.rs`).
+    pub digest_cache: PathBuf,
     /// Stub runs: modules' `stub:` blocks, no Docker (CI's end-to-end test).
     pub stub: bool,
     /// `nextflow`, except in tests.
@@ -118,6 +123,17 @@ pub async fn serve(
     config: &Config,
     mut signals: Signals,
 ) -> anyhow::Result<()> {
+    // Inventory requests (browse and scan, for the samplesheet builder)
+    // run in a task of their own beside this loop, so a scientist never
+    // waits for a job to finish (docs/design/samplesheets.md §3). The task
+    // gets owned clones: it may outlive any borrow here.
+    let digests = Arc::new(DigestCache::load(config.digest_cache.clone()));
+    let inventory = tokio::spawn(inventory::inventory_loop(
+        client.clone(),
+        config.data_roots.clone(),
+        digests,
+        signals.clone(),
+    ));
     let mut delay = POLL_MIN;
     loop {
         // `select!` runs whichever finishes first and drops the other: a
@@ -142,6 +158,8 @@ pub async fn serve(
         delay = (delay * 2).min(POLL_MAX);
     }
     println!("shutting down: no longer asking for work");
+    // It stops at the same signal; `abort` only makes sure.
+    inventory.abort();
     Ok(())
 }
 
@@ -480,6 +498,7 @@ printf 'nextflow %s' "$NXF_VER" > "$out/fastqc_1__html/gut/gut.html"
             config: Config {
                 work_dir: work.path().join("work"),
                 data_roots: DataRoots::new(&[data.path().to_path_buf()]).unwrap(),
+                digest_cache: work.path().join("digests.json"),
                 stub: true,
                 nextflow,
                 grace: Duration::from_secs(5),
@@ -538,6 +557,7 @@ printf 'nextflow %s' "$NXF_VER" > "$out/fastqc_1__html/gut/gut.html"
             let config = Config {
                 work_dir: self.config.work_dir.clone(),
                 data_roots: self.config.data_roots.clone(),
+                digest_cache: self.config.digest_cache.clone(),
                 stub: self.config.stub,
                 nextflow: self.config.nextflow.clone(),
                 grace: self.config.grace,
@@ -626,6 +646,64 @@ printf 'nextflow %s' "$NXF_VER" > "$out/fastqc_1__html/gut/gut.html"
         world.signal();
         serving.await.unwrap().unwrap();
         assert!(world.results().is_empty());
+    }
+
+    /// A browse is answered while a job is still running: the two loops
+    /// don't wait for each other (docs/design/samplesheets.md §3).
+    #[tokio::test]
+    async fn answers_a_browse_while_a_job_runs() {
+        let world = world(RUNS_FOREVER).await;
+        world.offer(world.lease());
+        let root = world.config.data_roots.roots()[0].display().to_string();
+        world
+            .fake
+            .lock()
+            .unwrap()
+            .inventory_leases
+            .push_back(serde_json::json!({
+                "inventory_id": "inv-1",
+                "attempt": 1,
+                "kind": "browse",
+                "root": root,
+                "path": "",
+                "hash_algorithm": "sha256",
+                "heartbeat_every_secs": 20,
+            }));
+        let serving = world.start();
+
+        fake_server::wait_until(&world.fake, |fake| fake.count("inventory result") == 1).await;
+        // The job is still running: no result yet.
+        assert_eq!(world.fake.lock().unwrap().count("result "), 0);
+        let (polled, answer) = {
+            let fake = world.fake.lock().unwrap();
+            let polled = fake
+                .seen
+                .iter()
+                .find(|(path, _)| path == "inventory lease")
+                .unwrap()
+                .1
+                .clone();
+            let answer = fake
+                .seen
+                .iter()
+                .find(|(path, _)| path == "inventory result inv-1")
+                .unwrap()
+                .1
+                .clone();
+            (polled, answer)
+        };
+        assert_eq!(polled["data_roots"], serde_json::json!([root]));
+        assert_eq!(answer["outcome"]["outcome"], "listed");
+        let names: Vec<&str> = answer["outcome"]["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| file["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["gut_1.fq", "gut_2.fq"]);
+
+        world.signal();
+        serving.await.unwrap().unwrap();
     }
 
     #[tokio::test]

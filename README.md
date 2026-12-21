@@ -255,6 +255,12 @@ after symbolic links and `..` are resolved, fails without running
 reference store are always allowed, since they hold earlier jobs' outputs and
 downloaded genomes.
 
+Beside the job loop, the agent polls every 2 seconds for **inventory requests**:
+the UI asking it to list a folder inside a data root, or to scan one and hash
+its FASTQ files (`docs/design/samplesheets.md` §3). It answers those even while
+a job runs. Digests it has computed are remembered in `digests.json` in the
+cache directory, so scanning the same files again doesn't read them again.
+
 Each attempt runs in `out/agent/jobs/<job_id>/<attempt>/` (the lease, the
 project, the input manifests and the run directory); project files are cached
 by digest in `~/.cache/jessie-agent/blobs` (`--cache-dir` to change), and
@@ -287,8 +293,9 @@ random suffix (so your development database is fine), saves the test canvas,
 registers two samples, launches a run, and starts `agent serve --stub`. Then it
 waits for `succeeded` and checks the run status: 3 completed tasks, the 5
 expected outputs, and each output's digest and size against the file on disk.
-It also runs the quantification pipeline, and checks that a dataset outside
-the agent's data roots fails without being retried.
+It also runs the quantification pipeline, checks that a dataset outside the
+agent's data roots fails without being retried, and browses and scans the data
+root through the API.
 
 ```bash
 export DATABASE_URL=postgres://jessie:jessie@localhost:5433/jessie
