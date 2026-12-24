@@ -34,6 +34,7 @@ Local changes to the vendored modules, each recorded in the node's `UPSTREAM.md`
 - **No decoys.** `salmon_index` indexes the transcriptome only. A decoy-aware index (the whole genome as decoys, as nf-core/rnaseq does) is more accurate but needs about 18 GB of memory for human, too much for a developer's machine; it can come later as a parameter or a new version.
 - **No `--geneMap`.** `salmon_quant` reports transcripts only. Gene-level counts come in M5 from tximport with the GTF, the way nf-core/rnaseq builds its gene matrices, so `salmon_quant` needs no annotation input.
 - **fastp's extra inputs fixed.** The module's adapter FASTA and three `val` switches (discard trimmed reads, save failed reads, merge pairs) are not ports; adapters are detected automatically and the switches are off.
+- **fastp takes plain and gzipped reads** (from 0.3.0). The module links each input to a fixed name, and upstream's always ends in `.gz`, which makes fastp fail on uncompressed reads; ours keeps the ending true to the file. Stub runs can't catch this kind of fault, only a real run does.
 - **A QC output for MultiQC.** MultiQC finds Salmon's QC by file name (`meta_info.json`, `lib_format_counts.json`), inside the quantification directory. `salmon_quant` copies those files into a small `qc` output, typed as a QC report, so MultiQC reads them without the quantification itself being a QC report. Checked against real MultiQC when the node is built.
 - Containers pinned by digest, as for FastQC and MultiQC (§6).
 

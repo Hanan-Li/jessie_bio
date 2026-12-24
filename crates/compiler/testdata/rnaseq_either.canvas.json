@@ -1,7 +1,7 @@
 {
   "nodes": [
     { "id": "reference_1", "spec": "reference_genome", "version": "0.1.0", "params": { "genome": "test_yeast" } },
-    { "id": "fastp_1", "spec": "fastp", "version": "0.2.0" },
+    { "id": "fastp_1", "spec": "fastp", "version": "0.3.0" },
     { "id": "fastqc_1", "spec": "fastqc", "version": "0.3.0" },
     { "id": "salmon_index_1", "spec": "salmon_index", "version": "0.1.0" },
     { "id": "salmon_quant_1", "spec": "salmon_quant", "version": "0.2.0" },
