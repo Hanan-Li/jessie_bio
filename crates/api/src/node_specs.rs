@@ -286,6 +286,7 @@ mod tests {
             [
                 "fastp 0.1.0",
                 "fastp 0.2.0",
+                "fastp 0.3.0",
                 "fastqc 0.1.0",
                 "fastqc 0.2.0",
                 "fastqc 0.3.0",
@@ -349,10 +350,10 @@ mod tests {
             "fullnames is a yes/no setting"
         );
         assert_eq!(spec("multiqc 0.3.0")["inputs"][0]["many"], true);
-        // fastp 0.2.0 takes either kind of reads and passes the same kind
+        // fastp 0.3.0 takes either kind of reads and passes the same kind
         // on, so its reads may feed a step that takes pairs (launch
         // settles it) as well as one that takes either.
-        let fastp = spec("fastp 0.2.0");
+        let fastp = spec("fastp 0.3.0");
         assert_eq!(fastp["inputs"][0]["type"], json!({ "format": "fastq" }));
         let trimmed = &fastp["outputs"][0];
         assert_eq!(trimmed["follows"], "reads");
